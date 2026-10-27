@@ -1,4 +1,4 @@
-# HackSecure 2026 Submission: AI Identity Documentation
+# DocGuard: AI Identity Documentation
 
 ## 🎯 One-Line Pitch
 > "We're solving AI-driven identity fraud and document forgery for South African informal landlords and rental agents by building an AI-powered document verifier that detects tampered IDs and payslips in seconds without storing sensitive personal data."

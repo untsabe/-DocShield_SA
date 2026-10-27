@@ -1,6 +1,8 @@
 import { ArrowLeft, Download, Info, MessageSquareText, RotateCcw, ZoomIn, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { AiExplainer } from '../components/AiExplainer'
+import { HiddenTextPanel, HighlightedImage } from '../components/HiddenText'
 import { StatusIcon, VerdictBadge, VerdictIcon, verdictPanelClass } from '../components/Verdict'
 import { useScan } from '../lib/scanContext'
 
@@ -53,6 +55,10 @@ export default function Results() {
 
   const style = verdictPanelClass(result.verdict)
   const issues = result.findings.filter((f) => f.status === 'warn' || f.status === 'fail').length
+  const pg = result.prompt_guard
+  const promptGuardLabel = pg.available
+    ? `${pg.segments_scored} segments scored, highest ${Math.round((pg.max_score ?? 0) * 100)}%`
+    : pg.status
   const startNew = () => {
     clearScan()
     navigate('/scan')
@@ -103,16 +109,44 @@ export default function Results() {
         </div>
       </section>
 
+      <HiddenTextPanel items={result.hidden_text} promptGuardStatus={promptGuardLabel} />
+
       {/* Images */}
-      <section className="mt-6 grid gap-6 md:grid-cols-2">
-        <ImagePanel title="Original image" src={imageUrl} alt="Uploaded document" />
-        <ImagePanel
-          title="Error level analysis (ELA)"
-          src={result.ela.image}
-          alt="Error level analysis of the document"
-          caption={result.ela.note}
-        />
-      </section>
+      {result.file_type === 'image' && (
+        <section className="mt-6 grid gap-6 md:grid-cols-2">
+          {imageUrl && result.hidden_text.some((h) => h.bbox) ? (
+            <figure className="card overflow-hidden">
+              <figcaption className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">
+                Original image: hidden text highlighted
+              </figcaption>
+              <HighlightedImage src={imageUrl} alt="Uploaded document with hidden text highlighted" items={result.hidden_text} />
+            </figure>
+          ) : (
+            <ImagePanel title="Original image" src={imageUrl} alt="Uploaded document" />
+          )}
+          <ImagePanel
+            title="Error level analysis (ELA)"
+            src={result.ela.image}
+            alt="Error level analysis of the document"
+            caption={result.ela.note}
+          />
+        </section>
+      )}
+      {result.pages.length > 0 && (
+        <section className="mt-6 grid gap-6 md:grid-cols-2">
+          {result.pages.map((p) => {
+            const items = result.hidden_text.filter((h) => h.page === p.page)
+            return (
+              <figure key={p.page} className="card overflow-hidden">
+                <figcaption className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">
+                  Page {p.page}{items.some((h) => h.bbox) ? ': hidden text highlighted' : ''}
+                </figcaption>
+                <HighlightedImage src={p.image} alt={`Page ${p.page} of the document`} items={items} />
+              </figure>
+            )
+          })}
+        </section>
+      )}
 
       {/* Findings */}
       <section className="card mt-6">
@@ -147,6 +181,8 @@ export default function Results() {
         </div>
       </section>
 
+      <AiExplainer result={result} />
+
       {/* Technical details */}
       <details className="card mt-6 px-5 py-4 text-sm">
         <summary className="cursor-pointer font-semibold">Technical details</summary>
@@ -154,12 +190,15 @@ export default function Results() {
           {[
             ['Scan reference', result.scan_id],
             ['Processed', new Date(result.processed_at).toLocaleString('en-ZA')],
-            ['Image size', `${result.quality.width} × ${result.quality.height}px`],
-            ['Sharpness', result.quality.sharpness.toFixed(0)],
-            ['OCR engine', result.ocr.available ? `${result.ocr.engine}` : 'Not available'],
+            ['File type', { image: 'Photo / scan', pdf: 'PDF', docx: 'Word document' }[result.file_type]],
+            ['Image size', result.quality ? `${result.quality.width} × ${result.quality.height}px` : '—'],
+            ['Sharpness', result.quality ? result.quality.sharpness.toFixed(0) : '—'],
+            ['Text source', result.ocr.available ? `${result.ocr.engine}` : 'Not available'],
             ['OCR confidence', result.ocr.confidence != null ? `${result.ocr.confidence.toFixed(0)}%` : '—'],
             ['ELA level', result.ela.level.replace('_', ' ')],
             ['ELA anomaly ratio', result.ela.anomaly_ratio?.toFixed(2) ?? '—'],
+            ['Hidden text items', String(result.hidden_text.length)],
+            ['Prompt Guard', promptGuardLabel],
           ].map(([k, v]) => (
             <div key={k} className="flex justify-between gap-4 border-b border-slate-100 py-1.5">
               <dt className="text-ink-muted">{k}</dt>

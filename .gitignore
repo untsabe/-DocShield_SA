@@ -12,3 +12,7 @@ frontend/dist/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local secrets
+.env
+backend/.env

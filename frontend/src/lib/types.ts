@@ -7,7 +7,7 @@ export interface Finding {
   title: string
   detail: string
   status: FindingStatus
-  category: 'validation' | 'consistency' | 'forensics' | 'quality' | 'content'
+  category: 'validation' | 'consistency' | 'forensics' | 'quality' | 'content' | 'security'
   points: number
   critical: boolean
 }
@@ -22,7 +22,8 @@ export interface AnalysisResult {
   summary: string
   findings: Finding[]
   recommendation: { title: string; text: string; steps: string[] }
-  quality: { width: number; height: number; sharpness: number; brightness: number; glare_ratio: number }
+  file_type: 'image' | 'pdf' | 'docx'
+  quality: { width: number; height: number; sharpness: number; brightness: number; glare_ratio: number } | null
   ela: {
     available: boolean
     image: string | null
@@ -31,7 +32,35 @@ export interface AnalysisResult {
     note: string
   }
   ocr: { available: boolean; engine: string; confidence: number | null; characters: number }
+  hidden_text: HiddenText[]
+  pages: { page: number; image: string }[]
+  prompt_guard: { available: boolean; model: string; status: string; segments_scored: number; max_score: number | null }
   processed_at: string
+  disclaimer: string
+  // Signed, redacted summary that the optional AI explainer is allowed to see.
+  ai_context: Record<string, unknown>
+  ai_token: string
+}
+
+export interface HiddenText {
+  location: string
+  page: number | null
+  bbox: number[] | null // x0, y0, x1, y1 as fractions of the page or image
+  text: string
+  reasons: string[]
+  before: string
+  after: string
+  injection_score: number | null
+  matches_injection_rules: boolean
+}
+
+export interface Explanation {
+  summary: string
+  key_points: string[]
+  next_steps: string[]
+  answer: string
+  source: 'claude' | 'built-in'
+  model: string
   disclaimer: string
 }
 

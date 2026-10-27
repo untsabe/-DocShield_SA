@@ -1,12 +1,13 @@
-import { Cpu, EyeOff, FileX, Lock, ShieldCheck, UserCheck } from 'lucide-react'
+import { Cpu, EyeOff, FileX, Lock, ShieldCheck, Sparkles, UserCheck } from 'lucide-react'
 
 const POINTS = [
   { icon: FileX, title: 'No document storage', text: 'Uploaded images are processed in server memory and discarded as soon as the result is returned. Nothing is written to disk or a database.' },
   { icon: EyeOff, title: 'Minimal data returned', text: 'Results mask the middle digits of ID numbers. Extracted text is never sent back to your browser or logged.' },
   { icon: UserCheck, title: 'No account required', text: 'You don’t need to sign up or tell us your industry to scan a document.' },
   { icon: Lock, title: 'Local history only', text: 'My Scans keeps a short summary (document type, result and date) in your browser only. You can clear it at any time.' },
-  { icon: Cpu, title: 'No generative AI in decisions', text: 'Results come from deterministic OCR, validation rules and image analysis, so hidden text in a document cannot manipulate the outcome.' },
-  { icon: ShieldCheck, title: 'Secure uploads', text: 'Files are size-limited, checked to be real images and re-decoded before analysis. Requests are rate-limited.' },
+  { icon: Cpu, title: 'No generative AI in decisions', text: 'Results come from deterministic OCR, validation rules and image analysis. Instructions hidden in a document (prompt injection) cannot change the outcome, and are flagged as a warning sign.' },
+  { icon: Sparkles, title: 'Optional AI explanations', text: 'If you choose “Explain this result”, only the findings list is sent to Anthropic’s Claude, with every number removed. The image and document text are never sent, and the AI cannot change the result.' },
+  { icon: ShieldCheck, title: 'Secure uploads', text: 'Files are identified by their content, size- and page-limited, and checked before analysis. Password-protected PDFs and macro-enabled Word files are refused. Requests are rate-limited.' },
 ]
 
 export default function Privacy() {

@@ -1,0 +1,93 @@
+"""Free, offline explanation of a screening result.
+
+Built from fixed text for each check, so it costs nothing, needs no account,
+and has nothing for prompt injection to target. Used by default, and as the
+fallback whenever Claude is not configured or unavailable.
+"""
+from __future__ import annotations
+
+from .models import AiContext
+
+# What a raised (warn/fail) finding means, in plain language.
+MEANINGS: dict[str, str] = {
+    # SA ID
+    "id_format": "The ID number doesn't follow the official South African structure, so it can't belong to a real person.",
+    "id_checksum": "The last digit of a real SA ID number is calculated from the other twelve. Here it doesn't add up, which usually means the number was typed or edited by hand.",
+    "id_dob": "The first six digits of an SA ID number are the date of birth. The date printed on the card doesn't match them, which is a common sign of editing.",
+    "id_sex": "Digits 7 to 10 of the ID number show the holder's sex. They don't match the sex printed on the document.",
+    "id_status": "The 11th digit shows citizenship. It doesn't match the citizenship status printed on the document.",
+    "id_number_found": "No ID number could be read, so the most important checks couldn't run.",
+    "id_multiple": "Two different valid ID numbers appear on the same document, which a genuine ID never has.",
+    "id_layout": "The usual wording of an SA ID wasn't found. The photo may be unclear, or this may not be an SA ID.",
+    # Payslip
+    "ps_structure": "Standard payslip sections (earnings, deductions, net pay) weren't clearly found.",
+    "ps_net_gt_gross": "Take-home pay is higher than total earnings, which is impossible on a real payslip.",
+    "ps_totals": "Gross pay minus deductions doesn't equal the net pay shown. Payroll systems calculate this automatically, so a mismatch suggests the figures were changed.",
+    "ps_uif": "The UIF deduction is normally 1% of earnings (with a monthly cap). This one is noticeably different.",
+    "ps_date": "The pay date is missing, out of date, or in the future.",
+    # Proof of address
+    "poa_issuer": "The document doesn't look like it comes from a recognised issuer such as a municipality, utility, bank or telecoms company.",
+    "poa_address": "A complete residential address (street, town and postal code) couldn't be read.",
+    "poa_date": "The statement date is missing, older than three months, or in the future.",
+    "doc_id_number": "An ID number printed on this document failed validation. It may be a different reference number, or it may have been altered.",
+    # Security and forensics
+    "sec_hidden": "Some text in the file is hidden from anyone viewing or printing it (for example white-on-white, microscopic or invisible text). Genuine documents have no reason to hide text, and hidden text is the usual way to slip instructions past a human reviewer to an AI system.",
+    "sec_promptguard": "Meta's Prompt Guard classifier, a small AI model trained to spot prompt-injection attacks, rated some of the text as a likely attempt to manipulate AI tools.",
+    "pdf_modified": "The PDF was edited after it was first created. That's normal for signed forms but unusual for a payslip or statement.",
+    "doc_editable": "Word documents can be changed by anyone, so they are weaker evidence than a PDF issued by the employer or institution, or the original paper document.",
+    "doc_digital": "This is a digital file, so its text was read exactly instead of with OCR.",
+    "sec_injection": "The document contains hidden or visible instructions aimed at AI screening tools. Real documents never contain this, so it's a strong sign someone is trying to trick automated checks.",
+    "meta_software": "The file was last saved by photo-editing software rather than coming straight from a camera or scanner.",
+    "ela": "Part of the image compresses differently from the rest, which can happen when something is pasted in. This is supporting evidence only.",
+    # Image quality
+    "q_resolution": "The image is small, so fine print may not be readable.",
+    "q_blur": "The photo is blurry, which limits what can be checked.",
+    "q_dark": "The photo is too dark to read reliably.",
+    "q_glare": "Glare is hiding part of the document.",
+    "ocr_unavailable": "Text recognition isn't running on the server, so only image checks were done.",
+    "ocr_no_text": "Very little text could be read from the image.",
+    "ocr_confidence": "The text was hard to read, so some details may have been misread.",
+}
+
+DOC_NAMES = {
+    "South African identity document": "South African ID",
+    "Payslip": "payslip",
+    "Proof of address": "proof of address",
+}
+
+OPENERS = {
+    "GREEN": "This {doc} passed the checks that could be run, and nothing significant was found.",
+    "AMBER": "This {doc} needs review before you rely on it.",
+    "RED": "This {doc} failed important checks and should not be relied on without independent verification.",
+}
+
+DISCLAIMER = (
+    "Explanation generated by DocShield's built-in rules. It cannot change the result and "
+    "does not confirm that a document is genuine."
+)
+
+
+def explain(ctx: AiContext) -> dict:
+    doc = DOC_NAMES.get(ctx.document_type, "document")
+    raised = [f for f in ctx.findings if f.status in ("fail", "warn")]
+    passed = [f for f in ctx.findings if f.status == "pass"]
+
+    summary = OPENERS[ctx.verdict].format(doc=doc)
+    if raised:
+        n = len(raised)
+        summary += f" {n} check{'s' if n != 1 else ''} raised {'concerns' if n != 1 else 'a concern'}"
+        summary += f", and {len(passed)} passed." if passed else "."
+    elif passed:
+        summary += f" All {len(passed)} checks passed, but this screening does not prove the document is genuine."
+
+    if raised:
+        key_points = [f"{f.title}: {MEANINGS.get(f.id, f.detail)}" for f in raised[:4]]
+    else:
+        key_points = [f"{f.title}." for f in passed[:4]]
+
+    return {
+        "summary": summary,
+        "key_points": key_points,
+        "next_steps": ctx.recommendation_steps[:4],
+        "answer": "",
+    }

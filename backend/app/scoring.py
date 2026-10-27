@@ -14,8 +14,13 @@ DISCLAIMER = (
 )
 
 
+QUALITY_POINTS_CAP = 40  # poor photos alone justify Amber ("get a better copy"), never Red
+
+
 def score(findings: list[Finding]) -> tuple[str, int]:
-    total = min(100, sum(f.points for f in findings))
+    quality = min(QUALITY_POINTS_CAP, sum(f.points for f in findings if f.category == "quality"))
+    other = sum(f.points for f in findings if f.category != "quality")
+    total = min(100, quality + other)
     if any(f.critical for f in findings):
         return "RED", max(total, 80)
     if total >= RED_THRESHOLD:

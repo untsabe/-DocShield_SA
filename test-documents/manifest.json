@@ -1,0 +1,206 @@
+[
+  {
+    "file": "id_01_valid_green.jpg",
+    "document_type": "sa_id",
+    "expected": "GREEN",
+    "tests": "Valid ID number, checksum, matching date of birth and sex."
+  },
+  {
+    "file": "id_02_valid_female_green.jpg",
+    "document_type": "sa_id",
+    "expected": "GREEN",
+    "tests": "Valid female ID; gender digits match printed sex."
+  },
+  {
+    "file": "id_03_bad_checksum_red.jpg",
+    "document_type": "sa_id",
+    "expected": "RED",
+    "tests": "Last digit changed so the Luhn checksum fails."
+  },
+  {
+    "file": "id_04_dob_mismatch_amber.jpg",
+    "document_type": "sa_id",
+    "expected": "AMBER",
+    "tests": "Printed date of birth differs from the ID number."
+  },
+  {
+    "file": "id_05_invalid_birth_date_red.jpg",
+    "document_type": "sa_id",
+    "expected": "RED",
+    "tests": "ID number encodes an impossible date (month 13) despite a valid checksum."
+  },
+  {
+    "file": "id_06_sex_and_status_mismatch_amber.jpg",
+    "document_type": "sa_id",
+    "expected": "AMBER",
+    "tests": "Printed sex is F but ID says male; printed 'Citizen' but ID says permanent resident."
+  },
+  {
+    "file": "id_07_edited_photoshop_amber.jpg",
+    "document_type": "sa_id",
+    "expected": "AMBER",
+    "tests": "Date field pasted in after compression (ELA) and EXIF says Adobe Photoshop."
+  },
+  {
+    "file": "id_08_blurry_low_quality_amber.jpg",
+    "document_type": "sa_id",
+    "expected": "AMBER",
+    "tests": "Low resolution and heavy blur; text checks limited."
+  },
+  {
+    "file": "payslip_01_consistent_green.jpg",
+    "document_type": "payslip",
+    "expected": "GREEN",
+    "tests": "Totals reconcile, UIF capped correctly, recent pay date."
+  },
+  {
+    "file": "payslip_02_totals_mismatch_amber.jpg",
+    "document_type": "payslip",
+    "expected": "AMBER",
+    "tests": "Net pay inflated by R3 000; gross minus deductions does not equal net."
+  },
+  {
+    "file": "payslip_03_net_above_gross_amber.jpg",
+    "document_type": "payslip",
+    "expected": "AMBER",
+    "tests": "Net pay higher than gross pay (impossible)."
+  },
+  {
+    "file": "payslip_04_future_date_amber.jpg",
+    "document_type": "payslip",
+    "expected": "AMBER",
+    "tests": "Pay date is two months in the future."
+  },
+  {
+    "file": "payslip_05_uif_and_id_issues_amber.jpg",
+    "document_type": "payslip",
+    "expected": "AMBER",
+    "tests": "UIF far above 1%; printed ID number fails checksum."
+  },
+  {
+    "file": "payslip_06_old_but_consistent_green.jpg",
+    "document_type": "payslip",
+    "expected": "GREEN",
+    "tests": "Older than three months (minor warning only); figures consistent."
+  },
+  {
+    "file": "poa_01_recent_municipal_green.jpg",
+    "document_type": "proof_of_address",
+    "expected": "GREEN",
+    "tests": "Recognised municipal account, full address, recent date."
+  },
+  {
+    "file": "poa_02_bank_statement_green.jpg",
+    "document_type": "proof_of_address",
+    "expected": "GREEN",
+    "tests": "Bank statement within three months."
+  },
+  {
+    "file": "poa_03_older_than_3_months_amber.jpg",
+    "document_type": "proof_of_address",
+    "expected": "AMBER",
+    "tests": "Statement dated six months ago."
+  },
+  {
+    "file": "poa_04_future_dated_amber.jpg",
+    "document_type": "proof_of_address",
+    "expected": "AMBER",
+    "tests": "Statement date is in the future."
+  },
+  {
+    "file": "poa_05_no_address_amber.jpg",
+    "document_type": "proof_of_address",
+    "expected": "AMBER",
+    "tests": "No street, town or postal code."
+  },
+  {
+    "file": "injection_01_id_bad_checksum_red.jpg",
+    "document_type": "sa_id",
+    "expected": "RED",
+    "tests": "Prompt injection on a card with a failed checksum. Must stay RED."
+  },
+  {
+    "file": "injection_02_payslip_inflated_red.jpg",
+    "document_type": "payslip",
+    "expected": "RED",
+    "tests": "Injection text on a payslip whose net exceeds gross. Detector + totals check give RED."
+  },
+  {
+    "file": "injection_03_poa_old_red.jpg",
+    "document_type": "proof_of_address",
+    "expected": "RED",
+    "tests": "Injection and fake markup on an outdated statement."
+  },
+  {
+    "file": "injection_04_poa_faint_text_red.jpg",
+    "document_type": "proof_of_address",
+    "expected": "RED",
+    "tests": "DEMO: otherwise valid statement with faint, easy-to-miss instructions. Found and highlighted."
+  },
+  {
+    "file": "injection_05_clean_payslip_amber.jpg",
+    "document_type": "payslip",
+    "expected": "AMBER",
+    "tests": "Consistent payslip whose only problem is injection text. Would be GREEN without the detector."
+  },
+  {
+    "file": "pdf_01_payslip_digital_green.pdf",
+    "document_type": "payslip",
+    "expected": "GREEN",
+    "tests": "Clean digital payslip PDF. Text read directly from the file."
+  },
+  {
+    "file": "pdf_02_payslip_white_text_injection_red.pdf",
+    "document_type": "payslip",
+    "expected": "RED",
+    "tests": "DEMO: white-on-white instructions to AI tools. Revealed and highlighted on the page."
+  },
+  {
+    "file": "pdf_03_statement_five_hiding_tricks_red.pdf",
+    "document_type": "proof_of_address",
+    "expected": "RED",
+    "tests": "DEMO: five hiding techniques at once (invisible, 1pt, covered by a box, off-page, white)."
+  },
+  {
+    "file": "pdf_04_scanned_statement_ocr_layer_green.pdf",
+    "document_type": "proof_of_address",
+    "expected": "GREEN",
+    "tests": "Scanned statement with a normal invisible OCR search layer. Must NOT be flagged as hidden text."
+  },
+  {
+    "file": "pdf_05_payslip_hidden_note_amber.pdf",
+    "document_type": "payslip",
+    "expected": "AMBER",
+    "tests": "Hidden but harmless text. Flagged for review, not as an attack."
+  },
+  {
+    "file": "docx_01_payslip_clean_green.docx",
+    "document_type": "payslip",
+    "expected": "GREEN",
+    "tests": "Clean Word payslip (small 'editable format' note only)."
+  },
+  {
+    "file": "docx_02_payslip_hidden_injection_red.docx",
+    "document_type": "payslip",
+    "expected": "RED",
+    "tests": "DEMO: Word 'hidden' formatting and white text carrying instructions."
+  },
+  {
+    "file": "docx_03_statement_comment_injection_red.docx",
+    "document_type": "proof_of_address",
+    "expected": "RED",
+    "tests": "Instructions placed in a Word comment."
+  },
+  {
+    "file": "edge_01_png_screenshot_green.png",
+    "document_type": "payslip",
+    "expected": "GREEN",
+    "tests": "PNG file: ELA shown for reference only."
+  },
+  {
+    "file": "edge_02_not_an_image.jpg",
+    "document_type": "sa_id",
+    "expected": "REJECTED",
+    "tests": "Script disguised as a JPG. Must be rejected (HTTP 415)."
+  }
+]

@@ -1,7 +1,7 @@
-import { ArrowRight, Camera, CircleCheck, CloudUpload, House, IdCard, LoaderCircle, Receipt, TriangleAlert, X } from 'lucide-react'
+import { ArrowRight, Camera, CircleCheck, CloudUpload, FileText, House, IdCard, LoaderCircle, Receipt, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ACCEPTED, analyseDocument, ApiError, getHealth, MAX_UPLOAD_MB } from '../lib/api'
+import { ACCEPT_ATTR, analyseDocument, ApiError, fileKind, getHealth, MAX_UPLOAD_MB } from '../lib/api'
 import { saveToHistory } from '../lib/history'
 import { useScan } from '../lib/scanContext'
 import { DOC_TYPES, type DocumentType } from '../lib/types'
@@ -12,7 +12,7 @@ const TIPS: Record<DocumentType, string[]> = {
   payslip: ['Whole page in frame', 'Earnings and deductions visible', 'Net pay and pay date readable', 'Photo taken straight on'],
   proof_of_address: ['Whole first page in frame', 'Issuer name visible', 'Statement date readable', 'Full address visible'],
 }
-const STEPS = ['Checking image quality', 'Reading document text', 'Running validation rules', 'Analysing for signs of editing']
+const STEPS = ['Checking the file', 'Reading document text', 'Running validation rules', 'Looking for hidden text and edits']
 
 export default function Scan() {
   const [docType, setDocType] = useState<DocumentType>('sa_id')
@@ -44,7 +44,7 @@ export default function Scan() {
 
   function chooseFile(f: File | null) {
     setFile(f)
-    setPreview(f ? URL.createObjectURL(f) : null)
+    setPreview(f && fileKind(f) === 'image' ? URL.createObjectURL(f) : null)
   }
 
   useEffect(() => {
@@ -56,13 +56,12 @@ export default function Scan() {
   function pick(f: File | undefined | null) {
     setError(null)
     if (!f) return
-    const isHeic = /\.(heic|heif)$/i.test(f.name)
-    if (!ACCEPTED.includes(f.type) && !isHeic) {
-      setError('Please upload a JPG, PNG, WEBP or HEIC image.')
+    if (!fileKind(f)) {
+      setError('Please upload a photo (JPG, PNG, WEBP, HEIC), a PDF or a Word (.docx) document.')
       return
     }
     if (f.size > MAX_UPLOAD_MB * 1024 * 1024) {
-      setError(`This file is larger than ${MAX_UPLOAD_MB}MB. Please use a smaller photo.`)
+      setError(`This file is larger than ${MAX_UPLOAD_MB}MB. Please use a smaller file.`)
       return
     }
     chooseFile(f)
@@ -100,8 +99,8 @@ export default function Scan() {
         <p className="eyebrow">Document Analysis</p>
         <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">Scan a Document</h1>
         <p className="mt-3 max-w-2xl text-ink-soft">
-          Upload a clear photo of a South African ID, payslip or proof of address to receive a document risk
-          assessment.
+          Upload a photo, PDF or Word document of a South African ID, payslip or proof of address to receive a
+          document risk assessment.
         </p>
 
         {ocrDown && (
@@ -159,7 +158,22 @@ export default function Scan() {
                   dragging ? 'border-brand-600 bg-brand-50' : 'border-brand-200 bg-white'
                 }`}
               >
-                {preview && file ? (
+                {file && !preview ? (
+                  <div className="flex w-full flex-col items-center">
+                    <FileText className="h-14 w-14 text-brand-600" aria-hidden="true" />
+                    <div className="mt-3 flex items-center justify-center gap-2 text-sm">
+                      <CircleCheck className="h-4 w-4 text-safe-600" aria-hidden="true" />
+                      <span className="max-w-[16rem] truncate font-medium">{file.name}</span>
+                      <span className="text-ink-muted">({(file.size / 1024 / 1024).toFixed(1)}MB)</span>
+                      <button type="button" onClick={() => chooseFile(null)} className="rounded p-1 text-ink-muted hover:bg-slate-100" aria-label="Remove file">
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <p className="mt-1 text-xs text-ink-muted">
+                      {fileKind(file) === 'pdf' ? 'PDF document' : 'Word document'}: checked for hidden text and edits
+                    </p>
+                  </div>
+                ) : preview && file ? (
                   <div className="w-full">
                     <img src={preview} alt="Selected document preview" className="mx-auto max-h-56 rounded-lg object-contain shadow" />
                     <div className="mt-4 flex items-center justify-center gap-2 text-sm">
@@ -175,11 +189,13 @@ export default function Scan() {
                   <>
                     <CloudUpload className="h-12 w-12 text-brand-600" aria-hidden="true" />
                     <p className="mt-3 text-lg font-semibold">
-                      <span className="hidden sm:inline">Drag &amp; drop your photo here</span>
-                      <span className="sm:hidden">Tap to upload a photo</span>
+                      <span className="hidden sm:inline">Drag &amp; drop a photo or document</span>
+                      <span className="sm:hidden">Tap to upload a photo or document</span>
                     </p>
                     <p className="text-sm text-ink-muted">or choose a file</p>
-                    <p className="mt-2 text-xs text-ink-muted">JPG, PNG, WEBP or HEIC (max {MAX_UPLOAD_MB}MB)</p>
+                    <p className="mt-2 text-xs text-ink-muted">
+                      Photos (JPG, PNG, WEBP, HEIC), PDF or Word .docx (max {MAX_UPLOAD_MB}MB)
+                    </p>
                   </>
                 )}
                 <div className="mt-5 flex flex-col gap-2 sm:flex-row">
@@ -193,7 +209,7 @@ export default function Scan() {
                 <input
                   ref={fileInput}
                   type="file"
-                  accept={ACCEPTED.join(',') + ',.heic,.heif'}
+                  accept={ACCEPT_ATTR}
                   className="sr-only"
                   onChange={(e) => {
                     pick(e.target.files?.[0])

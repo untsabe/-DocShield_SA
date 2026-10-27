@@ -1,6 +1,7 @@
 """DocShield SA API."""
 from __future__ import annotations
 
+import logging
 import time
 from collections import defaultdict, deque
 
@@ -8,13 +9,14 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import config, forensics, ocr
+from . import config, explainer, forensics, ocr, promptguard
 from .analysis import analyse
-from .models import AnalysisResult, DocumentType
+from .models import AnalysisResult, DocumentType, ExplainRequest, ExplainResponse
 
 app = FastAPI(
     title="DocShield SA API",
-    description="Document fraud screening for South African IDs, payslips and proof of address.",
+    description="Document fraud screening for South African IDs, payslips and proof of address "
+                "(photos, PDFs and Word documents).",
     version="1.0.0",
 )
 app.add_middleware(
@@ -25,6 +27,16 @@ app.add_middleware(
 )
 
 _hits: dict[str, deque[float]] = defaultdict(deque)
+
+_log = logging.getLogger("uvicorn.error")
+_log.info("OCR (Tesseract): %s", "available" if ocr.is_available() else "NOT FOUND")
+_log.info("Prompt Guard: %s", promptguard.status() if not promptguard.enabled()
+          else f"loading {promptguard.model_id()} in the background")
+promptguard.warm_up()
+_log.info(
+    "Explanations: %s", f"Claude ({explainer.MODEL}), with free built-in fallback"
+    if explainer.is_enabled() else "free built-in mode (optional: add ANTHROPIC_API_KEY to backend/.env)",
+)
 
 
 def _rate_limit(client: str) -> None:
@@ -52,6 +64,11 @@ def health() -> dict:
         "status": "ok",
         "ocr_available": ocr.is_available(),
         "heic_supported": forensics.HEIC_SUPPORTED,
+        "ai_explainer_available": True,  # built-in explanations always work
+        "ai_mode": explainer.mode(),  # "claude" or "built-in"
+        "prompt_guard": promptguard.status(),
+        "file_types": ["image/jpeg", "image/png", "image/webp", "application/pdf",
+                       "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
         "document_types": [t.value for t in DocumentType],
         "max_upload_mb": config.MAX_UPLOAD_BYTES // (1024 * 1024),
     }
@@ -80,3 +97,15 @@ async def analyze(
         raise HTTPException(415, str(e)) from e
     finally:
         del data  # drop the only reference to the upload
+
+
+@app.post("/api/explain", response_model=ExplainResponse)
+async def explain(request: Request, body: ExplainRequest) -> ExplainResponse:
+    """Optional plain-language explanation of a result. Never affects the verdict."""
+    _rate_limit(request.client.host if request.client else "unknown")
+    try:
+        return await run_in_threadpool(explainer.explain, body.context, body.token, body.question)
+    except explainer.InvalidContext as e:
+        raise HTTPException(400, str(e)) from e
+    except explainer.ExplainerUnavailable as e:
+        raise HTTPException(503, str(e)) from e

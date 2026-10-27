@@ -1,4 +1,5 @@
 import io
+import os
 import sys
 from pathlib import Path
 
@@ -6,6 +7,8 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
+os.environ["DOCSHIELD_PROMPT_GUARD"] = "0"  # never download the model in tests
+os.environ["DOCSHIELD_AI_ENABLED"] = "1"  # tests control Claude via fakes, not backend/.env
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import ocr  # noqa: E402
@@ -48,4 +51,14 @@ def fake_ocr(monkeypatch):
                              confidence=state["confidence"])
 
     monkeypatch.setattr(ocr, "extract_text", extract)
+    monkeypatch.setattr(ocr, "faint_lines", lambda _gray: [(state["faint"], (0.1, 0.8, 0.9, 0.85))]
+                        if state.get("faint") else [])
     return state
+
+
+@pytest.fixture(autouse=True)
+def no_prompt_guard(monkeypatch):
+    """Tests run without the Prompt Guard model unless a test provides fake scores."""
+    from app import promptguard
+    monkeypatch.setattr(promptguard, "score", lambda texts: None)
+    monkeypatch.setattr(promptguard, "warm_up", lambda: None)

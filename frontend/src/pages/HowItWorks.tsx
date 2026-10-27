@@ -21,6 +21,10 @@ const LAYERS = [
     text: 'Error level analysis (ELA) highlights regions that recompress differently from the rest of the image, which can indicate editing. Metadata is checked for image-editing software. These are supporting evidence only.',
   },
   {
+    title: 'Hidden text and manipulation screening',
+    text: 'PDFs and Word files are checked for text nobody would see: white-on-white, invisible, microscopic, covered, off-page or hidden-formatted text, and comments. Photos get a contrast-boosted pass for faint text. Hidden text and the visible text are then checked by injection rules and scored by Meta’s Prompt Guard 2 classifier, running locally. Anything found is revealed and highlighted on the page. It never influences the other checks.',
+  },
+  {
     title: 'Deterministic scoring',
     text: 'Each issue adds a fixed number of risk points. Critical validation failures, such as an invalid ID checksum, always produce Red. The same document always gets the same result.',
   },
@@ -78,6 +82,7 @@ export default function HowItWorks() {
           <li>It does not connect to the Department of Home Affairs, employers, banks or utilities.</li>
           <li>Forwarded or heavily compressed photos (e.g. via messaging apps) reduce the reliability of image forensics.</li>
           <li>OCR can misread text in poor photos. Check flagged details against the original document.</li>
+          <li>Optional AI explanations describe the findings in plain language. They can be wrong, and they never change the Green, Amber or Red result.</li>
         </ul>
       </section>
 

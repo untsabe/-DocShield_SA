@@ -107,7 +107,7 @@ export function Layout() {
         <div className="border-t border-slate-200">
           <p className="container-page py-4 text-xs text-ink-muted">
             DocShield SA identifies potential document issues. It does not authenticate identities or confirm whether a
-            document is genuine. © {YEAR} DocShield SA.
+            document is genuine. Injection screening uses Prompt Guard 2 (Built with Llama). © {YEAR} DocShield SA.
           </p>
         </div>
       </footer>

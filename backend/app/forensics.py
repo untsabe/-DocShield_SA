@@ -25,6 +25,9 @@ ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"} | ({"HEIF"} if HEIC_SUPPORTED else set
 EDITING_SOFTWARE = (
     "photoshop", "gimp", "canva", "pixlr", "paint.net", "affinity", "illustrator",
     "lightroom", "snapseed", "picsart", "fotor", "photopea", "corel", "inkscape",
+    # PDF editors
+    "ilovepdf", "sejda", "pdfescape", "smallpdf", "pdffiller", "dochub", "pdf-xchange editor",
+    "foxit phantompdf", "pdf editor", "pdfelement",
 )
 
 
@@ -69,8 +72,10 @@ def load_image(data: bytes) -> LoadedImage:
 def editing_software(software: str | None) -> str | None:
     if not software:
         return None
+    # Return only the matched product name: the raw metadata string is
+    # attacker-controlled and must not be echoed into findings.
     s = software.lower()
-    return software if any(k in s for k in EDITING_SOFTWARE) else None
+    return next((k.title() for k in EDITING_SOFTWARE if k in s), None)
 
 
 def to_gray(img: Image.Image) -> np.ndarray:

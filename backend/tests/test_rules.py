@@ -169,3 +169,25 @@ def test_recommendations_are_document_specific_and_neutral():
             text = (rec.title + rec.text + " ".join(rec.steps)).lower()
             assert "landlord" not in text and "tenant" not in text.replace("lessee", "")
     assert "payslip" in scoring.recommendation(DocumentType.PAYSLIP, "AMBER", []).title.lower()
+
+
+# ------------------------------------------------------------ scoring / OCR layout
+
+def test_quality_issues_alone_never_red():
+    from app.models import Finding
+    poor = [Finding(id=f"q{i}", title="q", detail="", status="warn", category="quality", points=25)
+            for i in range(4)]
+    verdict, risk = scoring.score(poor)
+    assert verdict == "AMBER" and risk == scoring.QUALITY_POINTS_CAP
+
+
+def test_visual_rows_pair_labels_with_values():
+    from app.ocr import _visual_rows
+    # Tesseract output where labels and values come back as separate columns.
+    words = [("Sex", 100, 60), ("Status", 200, 60), ("F", 102, 500), ("Citizen", 198, 500)]
+    data = {"text": [w for w, _, _ in words], "top": [t for _, t, _ in words],
+            "left": [x for _, _, x in words], "height": [30] * 4, "conf": [95] * 4}
+    assert _visual_rows(data).splitlines() == ["Sex F", "Status Citizen"]
+    f = rules.sa_id_rules("REPUBLIC OF SOUTH AFRICA\nSurname X\n" + _visual_rows(data)
+                          + f"\nIdentity Number {make_id(cit='1')}", 90, TODAY)
+    assert by_id(f)["id_sex"].status == "fail" and by_id(f)["id_status"].status == "warn"

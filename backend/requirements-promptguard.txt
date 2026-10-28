@@ -1,0 +1,5 @@
+# Optional: Prompt Guard 2 (runs on CPU, ~1GB of extra libraries, needs ~1GB more RAM).
+# Needs HF_TOKEN in backend/.env. CPU-only torch:
+#   pip install -r requirements-promptguard.txt --extra-index-url https://download.pytorch.org/whl/cpu
+transformers>=4.45
+torch>=2.4

@@ -1,0 +1,37 @@
+# Render Blueprint: Dashboard -> New -> Blueprint -> pick this repository.
+# One web service runs the API and serves the website on the same HTTPS address.
+services:
+  - type: web
+    name: veriguard
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Frankfurt is Render's closest region to South Africa.
+    region: frankfurt
+    # Free instances sleep after 15 minutes idle and have 512MB RAM. Use "starter" or higher
+    # for real use (and "standard" if you turn on Prompt Guard).
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: DOCSHIELD_ENV
+        value: production
+      # Master secret for signing results and encrypting ID references. Render generates
+      # a random value once; it never appears in the repository.
+      - key: DOCSHIELD_SECRET
+        generateValue: true
+      - key: DOCSHIELD_PROMPT_GUARD
+        value: "0"
+      - key: DOCSHIELD_IDENTITY_PROVIDER
+        value: demo
+      # Optional keys: Render asks for these when the Blueprint is created (leave blank to skip).
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_SAFE_BROWSING_KEY
+        sync: false
+      - key: URLHAUS_AUTH_KEY
+        sync: false
+      - key: VIRUSTOTAL_API_KEY
+        sync: false
+      # Custom domain? Add it in Render, then set DOCSHIELD_PUBLIC_HOSTS=yourdomain.co.za
+      # in the service's Environment tab. The *.onrender.com address is allowed automatically.

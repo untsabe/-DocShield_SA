@@ -1,0 +1,4 @@
+# Everything for local development and tests.
+-r requirements.txt
+-r requirements-promptguard.txt
+pytest>=8.0

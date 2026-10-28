@@ -23,8 +23,15 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 UPLOAD_PATHS = {"/api/analyze"}
 DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
+HEALTH_PATH = "/healthz"  # liveness probe for the hosting platform (Render): no data, no checks
+
 # The API only returns JSON, so its pages may load nothing and may not be framed.
 API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+# The website (served from frontend/dist): same rules as deploy/Caddyfile and vite.config.ts.
+SITE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self'; "
+            "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
+            "upgrade-insecure-requests")
 PERMISSIONS_POLICY = ("camera=(), microphone=(), geolocation=(), payment=(), usb=(), "
                       "interest-cohort=()")
 
@@ -65,6 +72,13 @@ class SecurityMiddleware:
         headers = _headers(scope)
         method, path = scope["method"], scope["path"]
         https = scope.get("scheme") == "https"
+
+        if path == HEALTH_PATH and method in ("GET", "HEAD"):
+            # Answered before the HTTPS and Host checks: platform probes use plain HTTP and
+            # an internal host name. It reveals nothing.
+            await send({"type": "http.response.start", "status": 200,
+                        "headers": [(b"content-type", b"text/plain"), (b"cache-control", b"no-store")]})
+            return await send({"type": "http.response.body", "body": b"ok"})
 
         if config.REQUIRE_HTTPS and not https:
             _log.warning("Refused plain-HTTP request to %s", path)
@@ -126,11 +140,17 @@ def _security_headers(path: str, https: bool) -> list[tuple[bytes, bytes]]:
         "cross-origin-opener-policy": "same-origin",
         "cross-origin-resource-policy": "same-origin",
         "x-permitted-cross-domain-policies": "none",
-        "cache-control": "no-store",
-        "pragma": "no-cache",
     }
-    if not (config.EXPOSE_DOCS and path.startswith(DOCS_PATHS)):
-        h["content-security-policy"] = API_CSP  # Swagger UI needs scripts, the API doesn't
+    if path.startswith("/api/") or path.startswith(DOCS_PATHS):
+        h["cache-control"] = "no-store"  # results contain personal data
+        h["pragma"] = "no-cache"
+        if not (config.EXPOSE_DOCS and path.startswith(DOCS_PATHS)):
+            h["content-security-policy"] = API_CSP  # Swagger UI needs scripts, the API doesn't
+    else:
+        h["content-security-policy"] = SITE_CSP
+        # Built assets have content hashes in their names, so they never change.
+        h["cache-control"] = ("public, max-age=31536000, immutable" if path.startswith("/assets/")
+                              else "no-cache")
     if config.PRODUCTION:
         h["strict-transport-security"] = f"max-age={config.HSTS_SECONDS}; includeSubDomains; preload"
     elif https:

@@ -94,9 +94,19 @@ The download comes from the server's IP address, with an honest `VeriGuard-LinkC
 In production, consider routing these downloads through a separate egress proxy or a network with no access to
 internal systems, as a second layer under the SSRF checks.
 
+## Hosting on Render
+
+Render terminates TLS in front of the container, so the container listens on plain HTTP inside Render's private
+network. It runs with `--proxy-headers --forwarded-allow-ips='*'`, which is safe only because the container isn't
+reachable except through Render's proxy. Don't use that flag on a host where the port is exposed directly.
+
+Caveat: behind a proxy, the rate limiter keys on the client address from `X-Forwarded-For`, and a client can add
+its own entries to that header. For strict abuse limits, add rate limiting at the edge (for example Cloudflare in
+front of a custom domain).
+
 ## 5. Production checklist
 
-1. Deploy behind Caddy with `deploy/Caddyfile` (automatic Let's Encrypt certificate, HTTP→HTTPS redirect, headers).
+1. Deploy on Render with `render.yaml` (see README), or behind Caddy with `deploy/Caddyfile` on your own server.
 2. Run the API on `127.0.0.1` only, with `DOCSHIELD_ENV=production`, `--proxy-headers --forwarded-allow-ips 127.0.0.1`.
 3. Set `DOCSHIELD_SECRET` (48+ random chars), `DOCSHIELD_ALLOWED_ORIGINS` and `DOCSHIELD_ALLOWED_HOSTS` to the real domain.
 4. Keep secrets in the host's secret store or environment, not in a file in the repo folder.

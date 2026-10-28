@@ -1,0 +1,20 @@
+# Keep secrets, local environments and test data out of the image.
+.git
+**/.env
+**/.env.*
+!**/.env.example
+**/certs
+**/*.pem
+**/*.key
+**/__pycache__
+**/*.pyc
+.pytest_cache
+backend/.venv
+backend/tests
+backend/tools
+frontend/node_modules
+frontend/dist
+test-documents
+deploy
+.vscode
+*.md

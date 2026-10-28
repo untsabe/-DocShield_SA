@@ -6,11 +6,13 @@ import time
 from collections import defaultdict, deque
 
 import zipfile
+from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (
@@ -200,3 +202,24 @@ async def scan_link(request: Request, body: LinkScanRequest) -> LinkScanResult:
     except classify.NeedsDocumentType as e:
         choice = TypeChoice(message=e.detection.reason, suggestions=e.detection.suggestions)
         raise HTTPException(422, choice.model_dump(mode="json")) from e
+
+
+# ------------------------------------------------------------------ website
+# In production (Render, Docker) the built frontend is served from here, so the browser
+# talks to one HTTPS origin: no CORS, and the strict CSP 'self' rules apply to everything.
+# Registered last, so every /api route above takes priority.
+_SITE = Path(config.FRONTEND_DIST).resolve() if config.FRONTEND_DIST else None
+if _SITE and (_SITE / "index.html").is_file():
+    if (_SITE / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=_SITE / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def website(path: str) -> FileResponse:
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, "Not found.")
+        candidate = (_SITE / path).resolve()
+        # Real files (favicon etc.) only from inside the site folder; everything else is the app.
+        if path and candidate.is_relative_to(_SITE) and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(_SITE / "index.html")
+    _log.info("Website: serving %s", _SITE)

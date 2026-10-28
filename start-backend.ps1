@@ -3,7 +3,7 @@
 Set-Location "$PSScriptRoot\backend"
 if (-not (Test-Path ".venv")) {
     py -m venv .venv
-    .\.venv\Scripts\python -m pip install -r requirements.txt
+    .\.venv\Scripts\python -m pip install -r requirements-dev.txt --extra-index-url https://download.pytorch.org/whl/cpu
 }
 if (-not (Test-Path ".env")) {
     Copy-Item ".env.example" ".env"

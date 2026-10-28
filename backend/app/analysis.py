@@ -13,15 +13,19 @@ from datetime import date, datetime, timezone
 
 from PIL import Image
 
-from . import documents, explainer, forensics, manipulation, ocr, rules, scoring
+from . import (
+    bank_statement, business, classify, documents, explainer, forensics, identity_check, links, manipulation, ocr,
+    rules, scoring, threat_intel,
+)
 from .models import (
-    AnalysisResult, DocumentType, ElaReport, Finding, OcrReport, PagePreview, QualityReport,
+    AnalysisResult, DetectionReport, DocumentType, ElaReport, Finding, IntelResult, LinkCheck, OcrReport, PagePreview,
+    LinkSource, QualityReport, ThreatIntelReport,
 )
 
 MIN_SIDE = 500
 MIN_SHARPNESS = 40.0
 MIN_BRIGHTNESS = 55.0
-MAX_GLARE = 0.08
+MAX_GLARE = 0.015  # largest blown-out patch, as a share of the image
 MIN_TEXT_CHARS = 25
 LOW_CONFIDENCE = 55.0
 
@@ -58,17 +62,25 @@ def quality_findings(q: forensics.Quality, doc_type: DocumentType) -> list[Findi
     return out
 
 
-def ela_finding(e: forensics.Ela, source_format: str, poor_quality: bool = False) -> tuple[Finding, ElaReport]:
-    if source_format != "JPEG" or poor_quality:
-        note = (
-            "ELA is unreliable on small or blurry images, so the result is shown for reference only."
-            if poor_quality and source_format == "JPEG" else
-            "ELA is most meaningful on JPEG photos. This file is "
-            f"{source_format}, so the result is shown for reference only."
-        )
+def ela_finding(e: forensics.Ela, source_format: str, poor_quality: bool = False,
+                processed: str | None = None) -> tuple[Finding, ElaReport]:
+    if source_format != "JPEG" or poor_quality or processed:
+        if source_format != "JPEG":
+            title = "Editing analysis limited for this file type"
+            note = ("ELA is most meaningful on JPEG photos. This file is "
+                    f"{source_format}, so the result is shown for reference only.")
+        elif processed:
+            # Scanner apps and WhatsApp change the whole image. That is normal and
+            # must not be mistaken for tampering, so ELA carries no weight here.
+            title = "Photo was processed by an app"
+            note = (f"This photo looks app-processed because {processed}. That is normal, but it "
+                    "makes error level analysis unreliable, so it is shown for reference only and "
+                    "does not affect the result. The ID number and printed details are still checked.")
+        else:
+            title = "Editing analysis limited for this image"
+            note = "ELA is unreliable on small or blurry images, so the result is shown for reference only."
         return (
-            Finding(id="ela", title="Editing analysis limited for this file type",
-                    status="info", category="forensics", detail=note),
+            Finding(id="ela", title=title, status="info", category="forensics", detail=note),
             ElaReport(available=True, image=e.image_data_url, anomaly_ratio=e.anomaly_ratio,
                       level="not_applicable", note=note),
         )
@@ -119,13 +131,75 @@ def _text_findings(text: str, available: bool, confidence: float | None,
             detail=f"Average OCR confidence was {confidence:.0f}%. Some details "
                    "may have been misread.",
         ))
-    if doc_type == DocumentType.SA_ID:
+    if doc_type in business.BUSINESS_TYPES:
+        pass  # business rules run after the link scan, which they use
+    elif doc_type == DocumentType.SA_ID:
         out += rules.sa_id_rules(text, confidence, today)
     elif doc_type == DocumentType.PAYSLIP:
         out += rules.payslip_rules(text, today)
+    elif doc_type == DocumentType.BANK_STATEMENT:
+        out += bank_statement.bank_statement_rules(text, today, exact_text=(source == "file"),
+                                                   ocr_confidence=confidence)
+        out += rules.optional_id_check(text, today)
     else:
         out += rules.proof_of_address_rules(text, today)
     return out
+
+
+def scan_links(raw: list[links.RawLink]) -> tuple[list[LinkCheck], list[Finding], ThreatIntelReport]:
+    """Offline checks for every link, plus live threat intelligence when configured."""
+    assessed = [links.assess(r) for r in links.dedupe(raw)]
+    web = [a for a in assessed if a.domain and not a.url.lower().startswith(("mailto:", "tel:"))]
+    intel = threat_intel.check([a.url for a in web]) if web else {}
+    checks: list[LinkCheck] = []
+    for a in assessed:
+        hits = [IntelResult(provider=h.provider, verdict=h.verdict, detail=h.detail) for h in intel.get(a.url, [])]
+        risk, reasons = a.risk, list(a.reasons)
+        for h in hits:
+            if h.verdict == "malicious":
+                risk = "dangerous"
+                reasons.insert(0, f"{h.provider}: {h.detail}")
+            elif h.verdict == "suspicious" and risk == "low":
+                risk = "suspicious"
+                reasons.append(f"{h.provider}: {h.detail}")
+        checks.append(LinkCheck(url=a.url, domain=a.domain, shown_text=a.shown_text, location=a.location,
+                                page=a.page, bbox=list(a.bbox) if a.bbox else None, risk=risk,
+                                reasons=reasons, official_of=a.official_of, intel=hits))
+    order = {"dangerous": 0, "suspicious": 1, "low": 2}
+    checks.sort(key=lambda c: order[c.risk])
+
+    findings: list[Finding] = []
+    providers = threat_intel.providers()
+    malicious = [c for c in checks if any(i.verdict == "malicious" for i in c.intel)]
+    dangerous = [c for c in checks if c.risk == "dangerous"]
+    suspicious = [c for c in checks if c.risk == "suspicious"]
+    if malicious:
+        names = sorted({i.provider for c in malicious for i in c.intel if i.verdict == "malicious"})
+        findings.append(Finding(
+            id="link_malicious", title="Link flagged by threat intelligence", status="fail", category="security",
+            points=60, critical=True,
+            detail=f"{len(malicious)} link{'s are' if len(malicious) != 1 else ' is'} on a known phishing or "
+                   f"malware list ({', '.join(names)}). Don't open {'them' if len(malicious) != 1 else 'it'}."))
+    if dangerous and len(dangerous) > len(malicious):
+        first = next(c for c in dangerous if c not in malicious)
+        findings.append(Finding(
+            id="link_dangerous", title="Dangerous link found", status="fail", category="security", points=60,
+            detail=f"{len(dangerous)} link{'s' if len(dangerous) != 1 else ''} use{'s' if len(dangerous) == 1 else ''} "
+                   f"phishing tricks, for example {first.domain}: {first.reasons[0]}. Every link is listed below."))
+    if suspicious:
+        findings.append(Finding(
+            id="link_suspicious", title="Suspicious link found", status="warn", category="security",
+            points=min(30, 15 * len(suspicious)),
+            detail=f"{len(suspicious)} link{'s need' if len(suspicious) != 1 else ' needs'} a closer look "
+                   f"({suspicious[0].domain}: {suspicious[0].reasons[0]})."))
+    if checks and not dangerous and not suspicious:
+        via = f" and checked with {', '.join(providers)}" if providers else ""
+        findings.append(Finding(
+            id="link_ok", title="No suspicious links", status="pass", category="security",
+            detail=f"{len(checks)} link{'s were' if len(checks) != 1 else ' was'} checked for phishing tricks{via}."))
+    report = ThreatIntelReport(providers=providers, status=threat_intel.status(),
+                               links_checked=len([c for c in checks if c.intel]))
+    return checks, findings, report
 
 
 def _software_finding(software: str | None, kind: str) -> Finding | None:
@@ -152,8 +226,16 @@ NOT_A_PHOTO = ("Error level analysis applies to photos. {what} are checked for h
                "and edits instead.")
 
 
-def analyse(data: bytes, doc_type: DocumentType, today: date | None = None) -> AnalysisResult:
+def analyse(data: bytes, doc_type: DocumentType | None = None, today: date | None = None,
+            extra_links: list[links.RawLink] | None = None,
+            link_source: LinkSource | None = None) -> AnalysisResult:
+    """doc_type=None detects the type from the text (raises classify.NeedsDocumentType when unsure).
+
+    extra_links/link_source are set when the document was downloaded from a pasted link: the link
+    and its redirects are checked and scored together with the document.
+    """
     today = today or date.today()
+    measured: forensics.Quality | None = None  # quality findings depend on the type, so they wait
     kind = documents.sniff(data)
     findings: list[Finding] = []
     quality: QualityReport | None = None
@@ -165,16 +247,15 @@ def analyse(data: bytes, doc_type: DocumentType, today: date | None = None) -> A
         loaded = forensics.load_image(data)
         img = loaded.image
         q = forensics.measure_quality(img)
-        quality = QualityReport(**q.__dict__)
-        findings += quality_findings(q, doc_type)
+        quality, measured = QualityReport(**q.__dict__), q
         sw = _software_finding(loaded.software, "image")
         if sw:
             findings.append(sw)
         poor_quality = min(q.width, q.height) < MIN_SIDE or q.sharpness < MIN_SHARPNESS
-        ela_f, ela_report = ela_finding(forensics.error_level_analysis(img), loaded.source_format,
-                                        poor_quality)
-        findings.append(ela_f)
         gray = forensics.to_gray(img)
+        ela_f, ela_report = ela_finding(forensics.error_level_analysis(img), loaded.source_format,
+                                        poor_quality, forensics.app_processing(loaded, gray))
+        findings.append(ela_f)
         text_out = ocr.extract_text(gray)
         text = text_out.text if text_out.available else ""
         confidence = text_out.confidence
@@ -192,26 +273,14 @@ def analyse(data: bytes, doc_type: DocumentType, today: date | None = None) -> A
         sw = _software_finding(ext.software, kind)
         if sw:
             findings.append(sw)
-        if kind == "docx":
-            findings.append(Finding(
-                id="doc_editable", title="Editable document format", status="warn",
-                category="forensics", points=10,
-                detail="Word documents can be changed by anyone. Payslips, IDs and statements are "
-                       "normally issued as PDFs or printed copies.",
-            ))
-        if ext.modified_after_creation:
-            findings.append(Finding(
-                id="pdf_modified", title="PDF was changed after it was created", status="warn",
-                category="forensics", points=10,
-                detail="The file contains later edits on top of the original. This is normal for "
-                       "signed or filled-in forms, but unusual for a payslip or statement.",
-            ))
+        for a in ext.active:
+            findings.append(Finding(id=a.id, title=a.title, detail=a.detail, status="fail" if a.critical
+                                    else "warn", category="security", points=a.points, critical=a.critical))
 
         if kind == "pdf" and not ext.has_text_layer:
             # Scanned PDF: treat each page like a photo.
             q = forensics.measure_quality(page_images[0])
-            quality = QualityReport(**q.__dict__)
-            findings += quality_findings(q, doc_type)
+            quality, measured = QualityReport(**q.__dict__), q
             outs = [ocr.extract_text(forensics.to_gray(p)) for p in page_images[:3]]
             text_available = all(o.available for o in outs)
             text = "\n".join(o.text for o in outs if o.available)
@@ -231,10 +300,50 @@ def analyse(data: bytes, doc_type: DocumentType, today: date | None = None) -> A
                        "with OCR.",
             ))
 
+    if doc_type is None:
+        found = classify.classify(text if text_available else "")
+        if found.type is None:
+            raise classify.NeedsDocumentType(found)
+        doc_type = found.type
+        detection = DetectionReport(auto=True, confidence=found.confidence, suggestions=found.suggestions)
+    else:
+        detection = DetectionReport(auto=False, confidence="user", suggestions=[])
+
+    if measured is not None:
+        findings += quality_findings(measured, doc_type)
+    if kind == "docx" and doc_type not in business.BUSINESS_TYPES:
+        findings.append(Finding(
+            id="doc_editable", title="Editable document format", status="warn",
+            category="forensics", points=10,
+            detail="Word documents can be changed by anyone. Payslips, IDs and statements are "
+                   "normally issued as PDFs or printed copies.",
+        ))
+    if kind == "pdf" and ext.modified_after_creation and doc_type not in (DocumentType.CONTRACT,
+                                                                          DocumentType.OTHER):
+        findings.append(Finding(
+            id="pdf_modified", title="PDF was changed after it was created", status="warn",
+            category="forensics", points=10,
+            detail="The file contains later edits on top of the original. This is normal for "
+                   "signed or filled-in forms, but unusual for an invoice, payslip or statement.",
+        ))
+
     findings += _text_findings(text, text_available, confidence, doc_type, today, source)
 
     screening = manipulation.check(text if text_available else "", hidden, faint)
     findings += screening.findings
+
+    raw_links = list(extra_links or []) + (list(ext.links) if kind != "image" else [])
+    if text_available:
+        raw_links += links.find_in_text(text)
+    for h in screening.hidden:
+        for r in links.find_in_text(h.text, location=h.location, hidden=True):
+            r.page, r.bbox = h.page, tuple(h.bbox) if h.bbox else None
+            raw_links.append(r)
+    link_checks, link_findings, intel_report = scan_links(raw_links)
+    findings += link_findings
+    if doc_type in business.BUSINESS_TYPES and text_available and len(text.strip()) >= MIN_TEXT_CHARS:
+        findings += business.business_rules(text, doc_type, today, [c.domain for c in link_checks],
+                                            exact_text=(source == "file"))
 
     verdict, risk = scoring.score(findings)
     order = {"fail": 0, "warn": 1, "pass": 2, "info": 3}
@@ -243,7 +352,8 @@ def analyse(data: bytes, doc_type: DocumentType, today: date | None = None) -> A
     # Page previews for PDFs: page 1 plus pages with hidden text (max 3).
     pages: list[PagePreview] = []
     if page_images:
-        wanted = [1] + sorted({h.page for h in screening.hidden if h.page})
+        wanted = [1] + sorted({h.page for h in screening.hidden if h.page}
+                              | {c.page for c in link_checks if c.page and c.risk != "low"})
         for pno in list(dict.fromkeys(wanted))[:3]:
             if 1 <= pno <= len(page_images):
                 pages.append(PagePreview(page=pno, image=_preview(page_images[pno - 1])))
@@ -255,6 +365,7 @@ def analyse(data: bytes, doc_type: DocumentType, today: date | None = None) -> A
         scan_id=uuid.uuid4().hex[:12],
         document_type=doc_type,
         document_label=doc_type.label,
+        detection=detection,
         verdict=verdict,
         risk_score=risk,
         headline=scoring.HEADLINES[verdict],
@@ -268,8 +379,14 @@ def analyse(data: bytes, doc_type: DocumentType, today: date | None = None) -> A
         hidden_text=screening.hidden,
         pages=pages,
         prompt_guard=screening.report,
+        injection=screening.injection,
+        links=link_checks,
+        threat_intel=intel_report,
+        identity_check=(identity_check.offer(text) if doc_type == DocumentType.SA_ID and text_available
+                        else None),
         processed_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         disclaimer=scoring.DISCLAIMER,
         ai_context=ai_context,
         ai_token=explainer.sign(ai_context),
+        source=link_source,
     )

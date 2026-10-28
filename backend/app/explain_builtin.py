@@ -30,6 +30,39 @@ MEANINGS: dict[str, str] = {
     "poa_address": "A complete residential address (street, town and postal code) couldn't be read.",
     "poa_date": "The statement date is missing, older than three months, or in the future.",
     "doc_id_number": "An ID number printed on this document failed validation. It may be a different reference number, or it may have been altered.",
+    # Bank statement
+    "bs_structure": "The bank's name or the usual statement sections (account number, opening and closing balance) weren't clearly found.",
+    "bs_branch": "Every bank has its own universal branch code. The code on this statement belongs to a different bank than the one named, which a genuine statement never has.",
+    "bs_balance": "On a real statement each transaction changes the running balance by exactly its amount. Here some lines don't add up, which usually happens when a deposit or balance was edited without redoing the lines after it.",
+    "bs_closing": "The closing balance doesn't match where the transactions end up, so a figure was probably changed.",
+    "bs_dates": "Some transactions are listed before earlier dates. Bank systems list transactions in date order.",
+    "bs_date": "The statement date is missing, older than three months, or in the future.",
+    # Invoices, supplier letters and contracts
+    "inv_structure": "The usual invoice sections (invoice number, totals, VAT, due date) weren't clearly found.",
+    "inv_totals": "The subtotal plus VAT doesn't equal the amount you're asked to pay. Accounting systems calculate this automatically, so a mismatch suggests the figures were edited.",
+    "inv_vat": "VAT in South Africa is 15%. The VAT on this invoice is a different amount.",
+    "inv_vat_number": "South African VAT numbers have 10 digits and start with 4. This one doesn't follow that format.",
+    "inv_date": "The invoice is dated in the future.",
+    "biz_branch": "Each bank has its own universal branch code. The code given belongs to a different bank than the one named, a common slip when criminals edit payment details.",
+    "biz_bank_change": "The document says the supplier's bank details have changed. This is the most common invoice-fraud trick. Always confirm new bank details by phoning the supplier on a number you already have.",
+    "biz_urgency": "The document pressures you to act fast. Scammers create urgency so people skip their normal checks.",
+    "biz_secrecy": "The document asks you to keep it confidential, not to call, or to reply only by email. Genuine suppliers are happy for you to phone and confirm.",
+    "biz_crypto": "The document asks for payment in cryptocurrency or gift cards. These payments can't be reversed and are a hallmark of scams.",
+    "biz_free_email": "A registered company is using a free email address. That's common for small suppliers, but such addresses are also easy for criminals to create.",
+    "biz_lookalike_domain": "The document contains two web or email addresses that differ by only a character or two. Criminals register lookalike addresses to pose as real suppliers.",
+    "biz_email_impersonation": "An email address in the document borrows the name of a bank or well-known company but isn't really theirs.",
+    "biz_payment_details": "The document contains bank details. Before the first payment, or after any change, confirm them by phone.",
+    # Links and active content
+    "link_malicious": "A link in this document is on a live threat-intelligence list of phishing or malware sites. Don't open it.",
+    "link_dangerous": "A link uses a trick common in phishing, such as a lookalike bank address, link text that hides the real destination, or a download of a program.",
+    "biz_pressure_ok": "No urgency, threats or requests to avoid checking were found.",
+    "link_ok": "Every link in the document was checked for phishing tricks and none were found.",
+    "link_suspicious": "A link has features often seen in scams, such as a shortened address or a free website builder. Check it before opening.",
+    "active_pdf_code": "The PDF contains code that can run when it's opened. Business documents never need this, and it is a common way to deliver malware.",
+    "active_pdf_attachment": "Files are hidden inside the PDF. Attachments inside PDFs are sometimes used to carry malware.",
+    "active_macros": "The Word document contains macros, small programs that run inside Word. They are one of the most common ways malware reaches businesses.",
+    "active_remote_template": "The document downloads content from the internet when opened, a known way to sneak malware past email filters.",
+    "active_embedded": "Objects are embedded in the document. Don't double-click embedded icons in documents from unknown senders.",
     # Security and forensics
     "sec_hidden": "Some text in the file is hidden from anyone viewing or printing it (for example white-on-white, microscopic or invisible text). Genuine documents have no reason to hide text, and hidden text is the usual way to slip instructions past a human reviewer to an AI system.",
     "sec_promptguard": "Meta's Prompt Guard classifier, a small AI model trained to spot prompt-injection attacks, rated some of the text as a likely attempt to manipulate AI tools.",
@@ -50,9 +83,14 @@ MEANINGS: dict[str, str] = {
 }
 
 DOC_NAMES = {
+    "Invoice or quote": "invoice",
+    "Supplier letter": "supplier letter",
+    "Contract or agreement": "contract",
+    "Other business document": "document",
     "South African identity document": "South African ID",
     "Payslip": "payslip",
     "Proof of address": "proof of address",
+    "Bank statement": "bank statement",
 }
 
 OPENERS = {
@@ -60,6 +98,9 @@ OPENERS = {
     "AMBER": "This {doc} needs review before you rely on it.",
     "RED": "This {doc} failed important checks and should not be relied on without independent verification.",
 }
+BUSINESS_RED = ("This {doc} shows serious warning signs. Don't click, open or pay anything until it has been "
+                "verified independently.")
+BUSINESS_DOCS = {"invoice", "supplier letter", "contract", "document"}
 
 DISCLAIMER = (
     "Explanation generated by DocShield's built-in rules. It cannot change the result and "
@@ -72,7 +113,8 @@ def explain(ctx: AiContext) -> dict:
     raised = [f for f in ctx.findings if f.status in ("fail", "warn")]
     passed = [f for f in ctx.findings if f.status == "pass"]
 
-    summary = OPENERS[ctx.verdict].format(doc=doc)
+    opener = BUSINESS_RED if ctx.verdict == "RED" and doc in BUSINESS_DOCS else OPENERS[ctx.verdict]
+    summary = opener.format(doc=doc)
     if raised:
         n = len(raised)
         summary += f" {n} check{'s' if n != 1 else ''} raised {'concerns' if n != 1 else 'a concern'}"

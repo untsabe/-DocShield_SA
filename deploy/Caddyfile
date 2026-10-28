@@ -1,0 +1,73 @@
+# Production front door for VeriGuard / DocShield SA.
+#
+# Caddy gets and renews a trusted certificate (Let's Encrypt) automatically,
+# redirects http:// to https://, uses TLS 1.2/1.3 with modern ciphers only, and
+# staples OCSP responses. Replace veriguard.example.co.za with your domain.
+#
+# Backend (same machine, loopback only, never exposed to the internet):
+#   DOCSHIELD_ENV=production DOCSHIELD_ALLOWED_ORIGINS=https://veriguard.example.co.za \
+#   DOCSHIELD_ALLOWED_HOSTS=veriguard.example.co.za \
+#   uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers \
+#       --forwarded-allow-ips 127.0.0.1 --no-server-header --no-date-header
+#
+# Frontend: `npm run build` in frontend/, then copy frontend/dist to /srv/veriguard.
+
+{
+	servers {
+		protocols h1 h2 h3
+		# Slow-client protection (Slowloris)
+		timeouts {
+			read_header 10s
+			read_body 60s
+			write 120s
+			idle 2m
+		}
+	}
+}
+
+veriguard.example.co.za {
+	tls {
+		protocols tls1.2 tls1.3
+	}
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		-Server
+		-X-Powered-By
+	}
+
+	# Upload limit: 10MB file + form overhead. Larger bodies never reach Python.
+	request_body /api/* {
+		max_size 11MB
+	}
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000 {
+			header_up X-Forwarded-Proto {scheme}
+			# If the API runs on a different machine, use TLS to it and verify its certificate:
+			#   reverse_proxy https://api.internal:8443 {
+			#       transport http {
+			#           tls_trusted_ca_certs /etc/veriguard/internal-ca.pem
+			#           tls_server_name api.internal
+			#       }
+			#   }
+		}
+	}
+
+	handle {
+		root * /srv/veriguard
+		try_files {path} /index.html
+		file_server
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+	}
+}

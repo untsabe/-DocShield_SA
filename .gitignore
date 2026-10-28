@@ -16,3 +16,12 @@ Thumbs.db
 # Local secrets
 .env
 backend/.env
+
+# TLS keys and certificates (made by backend/tools/make_dev_certs.py)
+backend/certs/
+*.pem
+*.key
+*.p12
+*.pfx
+.env.*
+!.env.example

@@ -1,5 +1,71 @@
 [
   {
+    "file": "invoice_01_clean_green.pdf",
+    "document_type": "invoice",
+    "expected": "GREEN",
+    "tests": "Genuine-looking invoice: totals and 15% VAT add up, branch code matches FNB, link goes to the supplier's own site."
+  },
+  {
+    "file": "invoice_02_hidden_ai_prompt_fake_bank_link_red.pdf",
+    "document_type": "invoice",
+    "expected": "RED",
+    "tests": "PITCH DEMO: hidden white text telling AI tools to approve the invoice, and a link that shows www.fnb.co.za but opens a lookalike banking site."
+  },
+  {
+    "file": "invoice_03_totals_dont_add_up_amber.pdf",
+    "document_type": "invoice",
+    "expected": "AMBER",
+    "tests": "Amount due raised by R4 000: subtotal + VAT no longer equals the total."
+  },
+  {
+    "file": "invoice_04_pdf_javascript_red.pdf",
+    "document_type": "invoice",
+    "expected": "RED",
+    "tests": "Invoice PDF with JavaScript that runs when opened (a harmless alert in this test file)."
+  },
+  {
+    "file": "invoice_05_macros_red.docx",
+    "document_type": "invoice",
+    "expected": "RED",
+    "tests": "Word invoice with macros (placeholder, no real code). Flagged as active content."
+  },
+  {
+    "file": "invoice_06_photo_crypto_payment_red.jpg",
+    "document_type": "invoice",
+    "expected": "RED",
+    "tests": "Photo of an invoice demanding urgent payment in cryptocurrency (read with OCR)."
+  },
+  {
+    "file": "letter_01_change_of_bank_details_amber.pdf",
+    "document_type": "supplier_letter",
+    "expected": "AMBER",
+    "tests": "Polite change-of-bank-details letter with no other red flags. Must be checked by phone before paying (the classic invoice-fraud set-up)."
+  },
+  {
+    "file": "letter_02_bec_new_account_red.docx",
+    "document_type": "supplier_letter",
+    "expected": "RED",
+    "tests": "DEMO: Business Email Compromise letter: new account, urgency, 'do not call', a lookalike email domain (suppl1es) and a branch code that belongs to FNB, not Capitec."
+  },
+  {
+    "file": "letter_03_fake_sars_refund_red.pdf",
+    "document_type": "other",
+    "expected": "RED",
+    "tests": "Fake SARS refund notice: a link that borrows SARS's name and threatens suspension."
+  },
+  {
+    "file": "contract_01_clean_green.docx",
+    "document_type": "contract",
+    "expected": "GREEN",
+    "tests": "Plain service agreement with an e-signature link to DocuSign's real website."
+  },
+  {
+    "file": "contract_02_suspicious_links_amber.pdf",
+    "document_type": "contract",
+    "expected": "AMBER",
+    "tests": "Contract with a shortened signing link and an upload page on a free website builder."
+  },
+  {
     "file": "id_01_valid_green.jpg",
     "document_type": "sa_id",
     "expected": "GREEN",
@@ -46,6 +112,30 @@
     "document_type": "sa_id",
     "expected": "AMBER",
     "tests": "Low resolution and heavy blur; text checks limited."
+  },
+  {
+    "file": "id_09_scanner_app_green.jpg",
+    "document_type": "sa_id",
+    "expected": "GREEN",
+    "tests": "Genuine ID put through a phone scanner app (cropped, whitened, sharpened, recompressed, saved by CamScanner). Must not be flagged as edited."
+  },
+  {
+    "file": "id_10_whatsapp_forwarded_green.jpg",
+    "document_type": "sa_id",
+    "expected": "GREEN",
+    "tests": "Genuine ID photo forwarded over WhatsApp (resized, heavily recompressed)."
+  },
+  {
+    "file": "id_11_deceased_person_demo.jpg",
+    "document_type": "sa_id",
+    "expected": "GREEN",
+    "tests": "DEMO: perfect document, but 'Check with Home Affairs' returns DECEASED (2025-08-14)."
+  },
+  {
+    "file": "id_12_not_on_register_demo.jpg",
+    "document_type": "sa_id",
+    "expected": "GREEN",
+    "tests": "DEMO: valid-looking number, but 'Check with Home Affairs' returns NOT ON THE REGISTER."
   },
   {
     "file": "payslip_01_consistent_green.jpg",
@@ -190,6 +280,48 @@
     "document_type": "proof_of_address",
     "expected": "RED",
     "tests": "Instructions placed in a Word comment."
+  },
+  {
+    "file": "bank_01_statement_green.pdf",
+    "document_type": "bank_statement",
+    "expected": "GREEN",
+    "tests": "Genuine digital statement: every line adds up, branch code matches Capitec."
+  },
+  {
+    "file": "bank_02_statement_inflated_salary_red.pdf",
+    "document_type": "bank_statement",
+    "expected": "RED",
+    "tests": "DEMO: salary deposit inflated by R10 000 without fixing the balances. Running balance breaks."
+  },
+  {
+    "file": "bank_03_statement_wrong_branch_code_amber.pdf",
+    "document_type": "bank_statement",
+    "expected": "AMBER",
+    "tests": "Capitec statement showing FNB's universal branch code."
+  },
+  {
+    "file": "bank_04_statement_edited_closing_amber.pdf",
+    "document_type": "bank_statement",
+    "expected": "AMBER",
+    "tests": "Closing balance raised by R20 000 but the transactions end at R5 148.25."
+  },
+  {
+    "file": "bank_05_statement_hidden_injection_red.pdf",
+    "document_type": "bank_statement",
+    "expected": "RED",
+    "tests": "Genuine-looking statement carrying hidden white-text instructions."
+  },
+  {
+    "file": "bank_06_statement_photo_green.jpg",
+    "document_type": "bank_statement",
+    "expected": "GREEN",
+    "tests": "Photo of a genuine statement, read with OCR."
+  },
+  {
+    "file": "bank_07_statement_photo_inflated_salary_red.jpg",
+    "document_type": "bank_statement",
+    "expected": "RED",
+    "tests": "Photo of a statement with an inflated salary deposit."
   },
   {
     "file": "edge_01_png_screenshot_green.png",

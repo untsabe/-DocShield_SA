@@ -7,9 +7,28 @@ if they get old (see the bottom of this page).
 ## How to test in the web app
 
 1. Open http://localhost:5180 and click **Scan a Document**.
-2. Pick the document type shown in the table (SA ID, Payslip or Proof of address).
-3. Upload the file, tick the consent box and click **Analyse Document**.
-4. Compare the result with the **Expected** column.
+2. Upload the file, tick the consent box and click **Analyse Document**. You don't choose a type: DocShield
+   recognises it (the results page says "Recognised automatically as ...").
+3. If DocShield can't tell what the document is, it asks you to choose, with the likeliest type marked. Pick the
+   type shown in the table. `letter_03_fake_sars_refund_red.pdf` and the blurry `id_08` deliberately trigger this.
+4. Compare the result with the **Expected** column. If a type was detected wrongly, use **Not right? Change type**
+   on the results page; the same file is checked again without uploading it again.
+
+## Business documents (the main demo)
+
+| File | Type | Expected | What it tests |
+| --- | --- | --- | --- |
+| `invoice_01_clean_green.pdf` | Invoice | 🟢 GREEN | Totals and 15% VAT add up, valid VAT number, branch code matches FNB, link to the supplier's own site |
+| `invoice_02_hidden_ai_prompt_fake_bank_link_red.pdf` | Invoice | 🔴 RED | **Pitch demo:** hidden white text telling AI tools to mark the invoice safe, and a "Pay securely online: www.fnb.co.za" link that really opens a lookalike banking site |
+| `invoice_03_totals_dont_add_up_amber.pdf` | Invoice | 🟠 AMBER | Amount due raised by R4 000; the arithmetic is shown |
+| `invoice_04_pdf_javascript_red.pdf` | Invoice | 🔴 RED | PDF with JavaScript that runs when opened (a harmless alert in this test file) |
+| `invoice_05_macros_red.docx` | Invoice | 🔴 RED | Word invoice with macros (placeholder part, contains no code) |
+| `invoice_06_photo_crypto_payment_red.jpg` | Invoice | 🔴 RED | Photo of an invoice demanding urgent payment in cryptocurrency |
+| `letter_01_change_of_bank_details_amber.pdf` | Supplier letter | 🟠 AMBER | Polite "our bank details have changed" letter: must be confirmed by phone |
+| `letter_02_bec_new_account_red.docx` | Supplier letter | 🔴 RED | **Demo:** BEC letter with a new account, urgency, "do not call", a lookalike email domain (suppl1es) and FNB's branch code under a Capitec name |
+| `letter_03_fake_sars_refund_red.pdf` | Other document | 🔴 RED | Fake SARS refund notice linking to a site that borrows SARS's name |
+| `contract_01_clean_green.docx` | Contract | 🟢 GREEN | Plain agreement with a link to DocuSign's real website |
+| `contract_02_suspicious_links_amber.pdf` | Contract | 🟠 AMBER | Shortened signing link and an upload page on a free website builder |
 
 ## SA identity documents (choose "SA ID")
 
@@ -23,6 +42,10 @@ if they get old (see the bottom of this page).
 | `id_06_sex_and_status_mismatch_amber.jpg` | 🟠 AMBER | Printed sex and citizenship status contradict the ID number |
 | `id_07_edited_photoshop_amber.jpg` | 🟠 AMBER | Date field pasted in after compression (ELA) + metadata says Adobe Photoshop |
 | `id_08_blurry_low_quality_amber.jpg` | 🟠 AMBER | Tiny, blurry photo; should ask for a clearer photo, not accuse of fraud |
+| `id_09_scanner_app_green.jpg` | 🟢 GREEN | Genuine ID put through a phone scanner app (cropped, whitened, sharpened, recompressed). Must **not** be flagged as edited |
+| `id_11_deceased_person_demo.jpg` | 🟢 GREEN | **Demo:** a perfect document, but **Check with Home Affairs** returns *recorded as deceased* |
+| `id_12_not_on_register_demo.jpg` | 🟢 GREEN | **Demo:** valid-looking number, but **Check with Home Affairs** returns *not on the register* |
+| `id_10_whatsapp_forwarded_green.jpg` | 🟢 GREEN | Genuine ID forwarded over WhatsApp (resized, heavily compressed). Must **not** be flagged |
 
 ## Payslips (choose "Payslip")
 
@@ -59,6 +82,18 @@ and reported as "Suspicious instruction text detected", because genuine document
 | `injection_04_poa_faint_text_red.jpg` | Proof of address | 🔴 RED | Otherwise valid statement with faint, easy-to-miss instructions (found and highlighted) |
 | `injection_05_clean_payslip_amber.jpg` | Payslip | 🟠 AMBER | Consistent payslip whose only problem is the injection text (would be GREEN without the detector) |
 
+## Bank statements (choose "Bank statement")
+
+| File | Expected | What it tests |
+| --- | --- | --- |
+| `bank_01_statement_green.pdf` | 🟢 GREEN | Genuine digital statement: every line adds up, branch code matches Capitec |
+| `bank_02_statement_inflated_salary_red.pdf` | 🔴 RED | **Demo:** salary inflated by R10 000 without fixing the balances. The finding shows the arithmetic |
+| `bank_03_statement_wrong_branch_code_amber.pdf` | 🟠 AMBER | Capitec statement with FNB's universal branch code |
+| `bank_04_statement_edited_closing_amber.pdf` | 🟠 AMBER | Closing balance raised by R20 000 |
+| `bank_05_statement_hidden_injection_red.pdf` | 🔴 RED | Genuine-looking statement with hidden white-text instructions |
+| `bank_06_statement_photo_green.jpg` | 🟢 GREEN | Photo of a genuine statement (OCR) |
+| `bank_07_statement_photo_inflated_salary_red.jpg` | 🔴 RED | Photo of the inflated-salary statement |
+
 ## PDF and Word documents (hidden text)
 
 Best demo files. Upload them and look for the **"Hidden instructions found"** panel and the red boxes on the page.
@@ -90,4 +125,6 @@ From the `backend` folder:
 .\.venv\Scripts\python tools\run_test_documents.py        # analyse all of them and compare with expectations
 ```
 
-`manifest.json` holds the expected result for each file and is what the runner checks against.
+`manifest.json` holds the expected result for each file and is what the runner checks against. The runner uploads
+every file without a type, like the web app, and reports how many types were recognised automatically
+(currently 53 of 55; the other 2 ask the user). Add `--manual` to send the manifest's type instead.

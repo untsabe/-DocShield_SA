@@ -47,7 +47,7 @@ export function AiExplainer({ result }: { result: AnalysisResult }) {
           <Sparkles className="h-5 w-5" aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1">
-          <h2 id="ai-explainer-title" className="text-lg font-bold">Explain this result</h2>
+          <h2 id="ai-explainer-title" className="text-lg font-semibold">Explain this result</h2>
           <p className="mt-1 text-sm text-ink-soft">
             {mode === 'claude'
               ? 'Get a plain-language explanation from AI and ask a question about this result. The AI explains the result but can’t change it.'
@@ -63,7 +63,7 @@ export function AiExplainer({ result }: { result: AnalysisResult }) {
       </div>
 
       {explanation ? (
-        <div className="mt-5 space-y-4 rounded-xl bg-slate-50 p-4 text-sm sm:p-5">
+        <div className="mt-5 space-y-4 rounded-xl bg-paper-50 p-4 text-sm sm:p-5">
           <p className="text-base leading-relaxed text-ink">{explanation.summary}</p>
           {explanation.key_points.length > 0 && (
             <div>

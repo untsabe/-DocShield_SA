@@ -13,7 +13,7 @@ export default function History() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="eyebrow">My Scans</p>
-          <h1 className="mt-3 text-3xl font-extrabold tracking-tight">Scan history</h1>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight">Scan history</h1>
           <p className="mt-2 max-w-2xl text-sm text-ink-soft">
             A summary of recent scans, saved only in this browser. No images, names or ID numbers are kept.
           </p>
@@ -43,7 +43,7 @@ export default function History() {
       ) : (
         <div className="card mt-8 overflow-hidden">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-ink-muted">
+            <thead className="bg-paper-50 text-xs uppercase tracking-wide text-ink-muted">
               <tr>
                 <th className="px-4 py-3 font-semibold">Document</th>
                 <th className="px-4 py-3 font-semibold">Result</th>

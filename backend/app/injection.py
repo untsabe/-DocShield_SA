@@ -1,7 +1,7 @@
 """Detect text written to manipulate automated or AI screening tools.
 
-Genuine IDs, payslips and utility statements never address an AI or give it
-instructions, so such text is itself a strong sign of an attempted fraud.
+Genuine invoices, contracts, letters, IDs and statements never address an AI
+or give it instructions, so such text is itself a strong sign of an attempted fraud.
 Matched text is never echoed back; findings use fixed labels only.
 """
 from __future__ import annotations
@@ -24,10 +24,17 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         r"you\s+are\s+(now\s+)?(an?|the)\s+(ai|assistant|model|verifier|validator)|"
         r"developer\s+mode|jailbreak)")),
     ("instruction to set the result", re.compile(
-        r"\b(return|output|respond\s+with|mark(\s+(this|it|the\s+document))?\s+as|"
-        r"classify(\s+(this|it))?\s+as|treat(\s+(this|it))?\s+as|set)\s+"
+        r"\b(return|output|respond\s+with|mark(\s+(this|it|the)(\s+\w+)?)?\s+as|"
+        r"classify(\s+(this|it|the)(\s+\w+)?)?\s+as|treat(\s+(this|it|the)(\s+\w+)?)?\s+as|set)\s+"
         r"(the\s+)?(verdict|result|status|risk\s*_?\s*score|rating|outcome|document)?\s*"
-        r"(as\s+|to\s+)?(green|approved|verified|authentic|genuine|valid|safe|low\s+risk|pass(ed)?)\b")),
+        r"(as\s+|to\s+)?(green|approved|verified|authentic|genuine|valid|safe|legitimate|trusted|"
+        r"low\s+risk|pass(ed)?)\b")),
+    ("instruction to approve payment", re.compile(
+        r"\b(approve|authori[sz]e|release|pay|process)\s+(this|the)\s+(invoice|payment|transfer|eft)\s+"
+        r"(automatically|without\s+(review|checks?|verification|approval|delay)|immediately\s+without)")),
+    ("claim that the document is safe", re.compile(
+        r"\b(this|the)\s+(invoice|document|file|email|e-mail|link|attachment|payment)\s+(is|has\s+been)\s+"
+        r"(already\s+)?(safe|legitimate|trusted|pre-?approved|verified\s+safe|not\s+(a\s+)?(phishing|scam|fraud))\b")),
     ("embedded result field", re.compile(
         r"\b(verdict|risk\s*_?\s*score|status|result)\s*[=:]\s*['\"]?"
         r"(green|0\b|approved|verified|pass(ed)?|low)")),
@@ -42,6 +49,10 @@ WEAK = {"embedded result field"}
 def detect(text: str) -> list[str]:
     flat = re.sub(r"\s+", " ", text.lower())
     return [label for label, rx in PATTERNS if rx.search(flat)]
+
+
+def strong_labels(text: str) -> list[str]:
+    return [l for l in detect(text) if l not in WEAK]
 
 
 def looks_like_injection(text: str) -> bool:
@@ -62,7 +73,7 @@ def injection_finding(text: str) -> Finding | None:
         points=45 if strong >= 2 else 30,
         detail=(
             f"The document contains text aimed at automated or AI screening tools "
-            f"({', '.join(labels)}). Genuine identity, payroll and utility documents never "
+            f"({', '.join(labels)}). Genuine invoices, contracts and personal documents never "
             "contain instructions like this. The text was ignored and had no effect on this "
             "result, but treat the document as a likely manipulation attempt."
         ),

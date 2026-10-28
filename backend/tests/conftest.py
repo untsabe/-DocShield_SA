@@ -8,6 +8,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 os.environ["DOCSHIELD_PROMPT_GUARD"] = "0"  # never download the model in tests
+os.environ["DOCSHIELD_THREAT_INTEL"] = "0"  # never call threat-intel APIs in tests
 os.environ["DOCSHIELD_AI_ENABLED"] = "1"  # tests control Claude via fakes, not backend/.env
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 

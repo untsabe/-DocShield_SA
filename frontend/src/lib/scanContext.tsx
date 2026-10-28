@@ -6,7 +6,8 @@ import type { AnalysisResult } from './types'
 interface ScanState {
   result: AnalysisResult | null
   imageUrl: string | null
-  setScan: (result: AnalysisResult, file: File) => void
+  file: File | null // kept in memory so the type can be changed without uploading again
+  setScan: (result: AnalysisResult, file: File | null) => void
   clearScan: () => void
 }
 
@@ -15,12 +16,15 @@ const Ctx = createContext<ScanState | null>(null)
 export function ScanProvider({ children }: { children: ReactNode }) {
   const [result, setResult] = useState<AnalysisResult | null>(null)
   const [imageUrl, setImageUrl] = useState<string | null>(null)
+  const [file, setFile] = useState<File | null>(null)
 
-  const setScan = useCallback((r: AnalysisResult, file: File) => {
+  // file is null when the document was downloaded from a link (it never reaches the browser).
+  const setScan = useCallback((r: AnalysisResult, file: File | null) => {
     setImageUrl((old) => {
       if (old) URL.revokeObjectURL(old)
-      return URL.createObjectURL(file)
+      return file ? URL.createObjectURL(file) : null
     })
+    setFile(file)
     setResult(r)
   }, [])
 
@@ -29,10 +33,11 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       if (old) URL.revokeObjectURL(old)
       return null
     })
+    setFile(null)
     setResult(null)
   }, [])
 
-  return <Ctx.Provider value={{ result, imageUrl, setScan, clearScan }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ result, imageUrl, file, setScan, clearScan }}>{children}</Ctx.Provider>
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

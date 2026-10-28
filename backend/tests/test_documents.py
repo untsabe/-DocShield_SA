@@ -44,13 +44,22 @@ def test_sniff_by_content_not_name():
     assert documents.sniff(document_image()) == "image"
 
 
-def test_rejects_macro_word_files():
+def test_macro_word_files_are_reported_red():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("[Content_Types].xml", '<Types><Default ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>')
-        z.writestr("word/document.xml", "<w:document/>")
+        z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>')
         z.writestr("word/vbaProject.bin", b"x")
-    assert post(buf.getvalue(), "evil.docx").status_code == 415
+    r = post(buf.getvalue(), "evil.docx", "invoice")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["verdict"] == "RED"
+    assert any(f["id"] == "active_macros" and f["critical"] for f in body["findings"])
+
+
+def test_rejects_programs_disguised_as_documents():
+    r = post(b"MZ" + bytes(200), "invoice.pdf", "invoice")
+    assert r.status_code == 415 and "program" in r.json()["detail"]
 
 
 def test_rejects_zip_that_is_not_word():
@@ -241,3 +250,11 @@ def test_prompt_guard_retries_after_pending_approval(monkeypatch):
     monkeypatch.setattr(real.time, "monotonic", lambda: 10_000.0)  # due: retries in background
     assert real.score(["x"]) is None and started == ["prompt-guard-retry"]
     real._state.update(failed=None, failed_at=0.0)
+
+
+def test_word_lines_are_not_merged_across_paragraphs_or_rows():
+    lines = [("First paragraph", "", 11, False), ("Second paragraph", "", 11, False),
+             ("Row one", "1.00", 11, False), ("Row two", "2.00", 11, False)]
+    text = documents.extract_docx(docx_document(lines)).visible_text.splitlines()
+    assert "First paragraph" in text and "Second paragraph" in text
+    assert "Row one 1.00" in text and "Row two 2.00" in text

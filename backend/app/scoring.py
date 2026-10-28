@@ -7,10 +7,10 @@ AMBER_THRESHOLD = 20
 RED_THRESHOLD = 60
 
 DISCLAIMER = (
-    "DocShield SA screens the image you supplied for potential issues. It does not "
-    "authenticate identities or confirm whether a document is genuine or forged. "
-    "Always verify important documents through the issuing organisation or an "
-    "authorised verification service."
+    "DocShield SA screens the document you supplied for risk signals such as phishing links, hidden "
+    "instructions and payment-fraud red flags. It cannot prove that a document is safe or genuine. "
+    "Always confirm payment details and important documents directly with the sender, using contact "
+    "details you already trust."
 )
 
 
@@ -43,13 +43,46 @@ def summary(verdict: str, findings: list[Finding]) -> str:
         if quality_only:
             return ("Image quality limited the checks. Request a clearer photo or review "
                     "the original document.")
-        return ("Some inconsistencies or possible signs of editing were found. Review the "
-                "original document before relying on it.")
-    return ("Serious inconsistencies or validation failures were found. Do not rely on this "
-            "document without independent verification.")
+        return ("Some warning signs were found. Check with the sender before you click, pay or "
+                "rely on this document.")
+    return ("Serious warning signs were found. Do not click links, open attachments or make any "
+            "payment until you have verified this document independently.")
 
+
+_PAY_SAFELY = "Phone the supplier on a number you already have (from an earlier invoice, their website or your records), never one printed in this document."
+_BUSINESS = {
+    "GREEN": ("Proceed with your normal checks",
+              "No phishing links, hidden instructions or payment red flags were found. This does not prove "
+              "the document is genuine.",
+              ["If this is the first payment to this supplier, or the bank details differ from last time, "
+               "confirm them by phone before paying.",
+               "Hover over links before clicking, and type familiar website addresses yourself."]),
+    "AMBER": ("Check with the sender before you act",
+              "Some warning signs were found. Don't click links or pay until you've confirmed the details.",
+              [_PAY_SAFELY,
+               "Don't use links, phone numbers or bank details from this document to do the checking.",
+               "Ask a colleague for a second opinion before releasing any payment."]),
+    "RED": ("Do not click, open or pay",
+            "This document shows strong signs of fraud or phishing.",
+            ["Don't click any links, enable macros or open attachments in it.",
+             _PAY_SAFELY,
+             "If you already paid, phone your bank's fraud line immediately; quick action can stop the "
+             "transfer.",
+             "Report it to SABRIC or SAPS, and warn colleagues who may have received the same document."]),
+}
 
 _RECS = {
+    DocumentType.INVOICE: _BUSINESS,
+    DocumentType.SUPPLIER_LETTER: _BUSINESS,
+    DocumentType.CONTRACT: {
+        **_BUSINESS,
+        "GREEN": ("Proceed with your normal checks",
+                  "No phishing links, hidden instructions or active content were found. This screening does "
+                  "not review the contract's terms.",
+                  ["Read the terms yourself, or ask your attorney for important agreements.",
+                   "Sign through a platform you trust, not through links inside the document."]),
+    },
+    DocumentType.OTHER: _BUSINESS,
     DocumentType.SA_ID: {
         "GREEN": ("Proceed with your normal checks",
                   "The ID number is structurally valid and no strong signs of editing were "
@@ -91,6 +124,26 @@ _RECS = {
                 ["Verify employment and income directly with the employer using independently "
                  "sourced contact details.",
                  "Request recent bank statements showing salary deposits.",
+                 "If you suspect fraud, report it to SAPS or SAFPS."]),
+    },
+    DocumentType.BANK_STATEMENT: {
+        "GREEN": ("Proceed with your normal checks",
+                  "The statement's balances add up and nothing significant was found. This screening "
+                  "does not confirm the account or its owner.",
+                  ["Check that the account holder's name matches the applicant's ID.",
+                   "Compare salary deposits with the payslip's net pay.",
+                   "For significant decisions, ask for a stamped statement or confirmation directly "
+                   "from the bank."]),
+        "AMBER": ("Review the original statement",
+                  "Some details could not be confirmed or need a closer look.",
+                  ["Ask for the statement to be downloaded from online banking in front of you, or "
+                   "emailed directly by the bank.",
+                   "Compare salary deposits with the payslip's net pay."]),
+        "RED": ("Do not rely on this statement",
+                "The statement's figures are inconsistent in ways a bank's system would not produce, "
+                "which usually means it was edited.",
+                ["Request a statement sent directly by the bank, or a bank-stamped copy.",
+                 "Verify income with the employer using independently sourced contact details.",
                  "If you suspect fraud, report it to SAPS or SAFPS."]),
     },
     DocumentType.PROOF_OF_ADDRESS: {

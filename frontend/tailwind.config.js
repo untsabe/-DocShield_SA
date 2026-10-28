@@ -9,9 +9,21 @@ export default {
         safe: { 50: '#ECFDF3', 100: '#DCFCE7', 600: '#16A34A', 700: '#15803D' },
         amber: { 50: '#FFFAEB', 100: '#FEF0C7', 500: '#F79009', 600: '#DC6803', 700: '#B54708' },
         danger: { 50: '#FEF3F2', 100: '#FEE4E2', 600: '#D92D20', 700: '#B42318' },
+        // Warm paper tones for sections and document mock-ups.
+        paper: { 50: '#FBF9F4', 100: '#F5F1E8', 200: '#E9E2D2', 300: '#D8CEB8' },
+        marker: '#FDE68A',
       },
-      fontFamily: { sans: ['Inter', 'system-ui', 'Segoe UI', 'sans-serif'] },
-      boxShadow: { card: '0 1px 2px rgba(16,24,40,.04), 0 4px 16px rgba(16,24,40,.06)' },
+      fontFamily: {
+        sans: ['"IBM Plex Sans"', 'system-ui', 'Segoe UI', 'sans-serif'],
+        display: ['Fraunces', 'Georgia', 'serif'],
+        mono: ['"IBM Plex Mono"', 'ui-monospace', 'Consolas', 'monospace'],
+        hand: ['Caveat', '"Segoe Print"', 'cursive'],
+      },
+      boxShadow: {
+        card: '0 1px 0 rgba(15,27,61,.04), 0 1px 3px rgba(15,27,61,.06)',
+        paper: '0 1px 1px rgba(60,40,10,.06), 0 12px 24px -8px rgba(60,40,10,.18), 0 30px 60px -20px rgba(15,27,61,.18)',
+        press: '0 2px 0 #0B1F4D',
+      },
     },
   },
   plugins: [],

@@ -5,15 +5,19 @@
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
   body { @apply bg-white text-ink antialiased font-sans; }
+  h1, h2 { @apply font-display; font-optical-sizing: auto; letter-spacing: -0.015em; }
   :focus-visible { @apply outline-none ring-2 ring-brand-600 ring-offset-2; }
 }
 
 @layer components {
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-primary { @apply btn bg-brand-600 text-white shadow-sm hover:bg-brand-700; }
-  .btn-secondary { @apply btn border border-brand-200 bg-white text-brand-700 hover:bg-brand-50; }
-  .card { @apply rounded-2xl border border-slate-200/80 bg-white shadow-card; }
-  .eyebrow { @apply text-xs font-semibold uppercase tracking-[0.14em] text-brand-600; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-brand-600 text-white shadow-press hover:bg-brand-700 active:translate-y-px active:shadow-none; }
+  .btn-secondary { @apply btn border border-ink/15 bg-white text-ink hover:border-ink/30 hover:bg-paper-50; }
+  .card { @apply rounded-xl border border-ink/10 bg-white shadow-card; }
+  /* Small section label: typewriter style with a short rule, not shouty caps. */
+  .eyebrow { @apply inline-flex items-center gap-2 font-mono text-xs font-medium text-brand-700; }
+  .eyebrow::before { content: ''; @apply inline-block h-px w-6 bg-brand-600; }
+  .link-arrow { @apply inline-flex items-center gap-1.5 font-semibold text-ink underline decoration-brand-600 decoration-2 underline-offset-4 hover:text-brand-700; }
   .container-page { @apply mx-auto w-full max-w-6xl px-4 sm:px-6; }
 }
 

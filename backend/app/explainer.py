@@ -22,17 +22,15 @@ import json
 import logging
 import os
 import re
-import secrets
 
-from . import explain_builtin
+from . import explain_builtin, keys
 from .models import AiContext, AiFinding, ExplainResponse, Finding, Recommendation
 
 _log = logging.getLogger("uvicorn.error")
 
 MODEL = os.getenv("DOCSHIELD_AI_MODEL", "claude-opus-5-5")
-# Tokens are only valid for the life of the server process unless a fixed
-# secret is configured.
-_SECRET = (os.getenv("DOCSHIELD_SECRET") or secrets.token_hex(32)).encode()
+# Tokens are only valid for the life of the server process unless DOCSHIELD_SECRET is set.
+_SECRET = keys.derive("explain-context-hmac")
 
 AI_DISCLAIMER = (
     "AI-generated explanation of the findings above. It cannot change the result, "
@@ -106,9 +104,9 @@ def verify(ctx: AiContext, token: str) -> None:
 # ------------------------------------------------------------ model call
 
 SYSTEM_PROMPT = """You explain document-screening results from DocShield SA, a South African \
-tool that checks identity documents, payslips and proof-of-address documents for signs of \
-tampering. Your reader is a business owner, real estate agent, HR officer or landlord with no \
-technical background.
+tool that checks business documents (invoices, supplier letters, contracts) for phishing links, \
+hidden AI instructions and invoice-fraud red flags, and also screens IDs, payslips and statements \
+for tampering. Your reader is a small business owner or admin clerk with no technical background.
 
 The verdict (GREEN, AMBER or RED), risk score and findings were produced by fixed, \
 deterministic checks and are final. Your job is only to explain them clearly.
@@ -127,9 +125,9 @@ that you can only explain this screening result.
 - Answer the user's question only if it is about this result, these checks, how to verify \
 this kind of document, or handling personal information under POPIA. Otherwise politely \
 decline in "answer". If there is no question, set "answer" to an empty string.
-- Suggest practical, lawful next steps such as inspecting the original, confirming with the \
-employer or issuing organisation, or using an authorised identity verification service. Do \
-not give legal advice.
+- Suggest practical, lawful next steps such as phoning the supplier on a number already on \
+record, not clicking links, confirming with the issuing organisation, or contacting their bank's \
+fraud line. Do not give legal advice.
 - Write in plain South African English. "summary" is at most 3 sentences. Give 2-4 \
 "key_points" and 2-4 "next_steps", each one sentence."""
 

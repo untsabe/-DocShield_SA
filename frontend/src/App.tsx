@@ -10,7 +10,7 @@ import Scan from './pages/Scan'
 function NotFound() {
   return (
     <div className="container-page py-24 text-center">
-      <h1 className="text-3xl font-bold">Page not found</h1>
+      <h1 className="text-3xl font-semibold">Page not found</h1>
       <Link to="/" className="btn-primary mt-6">Go home</Link>
     </div>
   )

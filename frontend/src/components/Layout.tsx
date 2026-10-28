@@ -22,24 +22,26 @@ export function Layout() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="no-print sticky top-0 z-30 border-b border-slate-200/70 bg-white/90 backdrop-blur">
+      <header className="no-print sticky top-0 z-30 border-b border-ink/10 bg-white/95 backdrop-blur">
         <div className="container-page flex h-16 items-center justify-between">
           <Logo />
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
-            {NAV.map(({ to, label, icon: Icon }) => (
+          <nav className="hidden items-center gap-6 md:flex" aria-label="Main">
+            {NAV.filter((n) => n.to !== '/scan').map(({ to, label }) => (
               <NavLink
                 key={to}
                 to={to}
                 className={({ isActive }) =>
-                  `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                    isActive ? 'bg-brand-50 text-brand-700' : 'text-ink-soft hover:bg-slate-50 hover:text-ink'
+                  `border-b-2 py-1 text-sm font-medium transition ${
+                    isActive ? 'border-brand-600 text-ink' : 'border-transparent text-ink-soft hover:border-ink/20 hover:text-ink'
                   }`
                 }
               >
-                <Icon className="h-4 w-4" aria-hidden="true" />
                 {label}
               </NavLink>
             ))}
+            <Link to="/scan" className="btn-primary px-4 py-2">
+              <ScanLine className="h-4 w-4" aria-hidden="true" /> Scan a document
+            </Link>
           </nav>
           <button
             className="rounded-lg p-2 text-ink-soft hover:bg-slate-100 md:hidden"
@@ -79,35 +81,34 @@ export function Layout() {
         </ErrorBoundary>
       </main>
 
-      <footer className="no-print border-t border-slate-200 bg-slate-50/60">
+      <footer className="no-print border-t-4 border-brand-600 bg-brand-50">
         <div className="container-page grid gap-8 py-10 sm:grid-cols-[2fr_1fr_1fr]">
           <div>
             <Logo />
-            <p className="mt-3 max-w-sm text-sm text-ink-muted">
-              Privacy-focused document fraud screening for South African businesses, property professionals and
-              individuals.
+            <p className="mt-3 max-w-sm text-sm text-ink-soft">
+              A second pair of eyes for every invoice, contract and supplier letter. Built for South African SMMEs.
             </p>
           </div>
           <div>
-            <h3 className="text-sm font-semibold">Product</h3>
-            <ul className="mt-3 space-y-2 text-sm text-ink-muted">
-              <li><Link className="hover:text-brand-600" to="/scan">Scan a Document</Link></li>
-              <li><Link className="hover:text-brand-600" to="/how-it-works">How It Works</Link></li>
-              <li><Link className="hover:text-brand-600" to="/history">My Scans</Link></li>
+            <h3 className="text-sm font-semibold text-brand-700">Product</h3>
+            <ul className="mt-3 space-y-2 text-sm text-ink-soft">
+              <li><Link className="hover:text-brand-600 hover:underline" to="/scan">Scan a Document</Link></li>
+              <li><Link className="hover:text-brand-600 hover:underline" to="/how-it-works">How It Works</Link></li>
+              <li><Link className="hover:text-brand-600 hover:underline" to="/history">My Scans</Link></li>
             </ul>
           </div>
           <div>
-            <h3 className="text-sm font-semibold">Trust</h3>
-            <ul className="mt-3 space-y-2 text-sm text-ink-muted">
-              <li><Link className="hover:text-brand-600" to="/privacy">Privacy &amp; POPIA</Link></li>
-              <li><Link className="hover:text-brand-600" to="/how-it-works#limits">Limitations</Link></li>
+            <h3 className="text-sm font-semibold text-brand-700">Trust</h3>
+            <ul className="mt-3 space-y-2 text-sm text-ink-soft">
+              <li><Link className="hover:text-brand-600 hover:underline" to="/privacy">Privacy &amp; POPIA</Link></li>
+              <li><Link className="hover:text-brand-600 hover:underline" to="/how-it-works#limits">Limitations</Link></li>
             </ul>
           </div>
         </div>
-        <div className="border-t border-slate-200">
-          <p className="container-page py-4 text-xs text-ink-muted">
-            DocShield SA identifies potential document issues. It does not authenticate identities or confirm whether a
-            document is genuine. Injection screening uses Prompt Guard 2 (Built with Llama). © {YEAR} DocShield SA.
+        <div className="bg-brand-600">
+          <p className="container-page py-4 text-xs text-brand-50">
+            DocShield SA flags risk signals in documents. It cannot prove a document is safe or genuine, so always confirm
+            payment details with the sender. Injection screening uses Prompt Guard 2 (Built with Llama). © {YEAR} DocShield SA.
           </p>
         </div>
       </footer>

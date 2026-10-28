@@ -14,3 +14,4 @@ python-docx>=1.2
 # Prompt Guard 2 (optional, runs on CPU). Needs HF_TOKEN in backend/.env.
 transformers>=4.45
 torch>=2.4
+cryptography>=43

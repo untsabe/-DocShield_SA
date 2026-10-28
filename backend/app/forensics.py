@@ -31,8 +31,36 @@ EDITING_SOFTWARE = (
 )
 
 
+# Phone scanner and capture apps. They legitimately crop, enhance and recompress,
+# so they are not "editing software", but they make ELA unreliable.
+SCANNER_APPS = (
+    "camscanner", "adobe scan", "microsoft lens", "office lens", "genius scan", "tinyscanner",
+    "tiny scanner", "scanner pro", "clear scanner", "notebloc", "swiftscan", "simplescan",
+    "google drive", "notes", "scanbot", "docscanner", "doc scanner",
+)
+# Below this JPEG quality the photo has almost certainly been recompressed by an
+# app (WhatsApp, email, scanner apps); phone cameras save at roughly 90-95.
+APP_RECOMPRESSED_BELOW = 90
+WHITENED_MEDIAN = 245  # scanner "document" filters push the background to pure white
+
+_STD_LUMA_QTABLE = np.array([
+    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56,
+    14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92,
+    49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99], dtype=float)
+
+
 class InvalidImage(ValueError):
     pass
+
+
+def jpeg_quality(img: Image.Image) -> int | None:
+    """Estimate the JPEG quality (1-100) a file was saved at, from its quantisation table."""
+    tables = getattr(img, "quantization", None)
+    if not tables or 0 not in tables:
+        return None
+    scale = float(np.mean(np.asarray(tables[0], dtype=float))) / _STD_LUMA_QTABLE.mean() * 100
+    q = 100 - scale / 2 if scale <= 100 else 5000 / scale
+    return int(round(max(1, min(100, q))))
 
 
 @dataclass
@@ -40,6 +68,7 @@ class LoadedImage:
     image: Image.Image  # RGB, orientation-corrected, downscaled
     source_format: str
     software: str | None
+    jpeg_quality: int | None = None
 
 
 def load_image(data: bytes) -> LoadedImage:
@@ -55,6 +84,7 @@ def load_image(data: bytes) -> LoadedImage:
             software = str(sw).strip() if sw else None
         except Exception:
             pass
+        quality = jpeg_quality(img) if fmt == "JPEG" else None
         img = ImageOps.exif_transpose(img).convert("RGB")
     except Image.DecompressionBombError as e:
         raise InvalidImage("Image dimensions are too large") from e
@@ -66,7 +96,27 @@ def load_image(data: bytes) -> LoadedImage:
         raise InvalidImage("Image is too small to analyse")
     if max(img.size) > config.PROCESSING_MAX_SIDE:
         img.thumbnail((config.PROCESSING_MAX_SIDE, config.PROCESSING_MAX_SIDE), Image.LANCZOS)
-    return LoadedImage(image=img, source_format=fmt, software=software)
+    return LoadedImage(image=img, source_format=fmt, software=software, jpeg_quality=quality)
+
+
+def scanner_app(software: str | None) -> str | None:
+    if not software:
+        return None
+    s = software.lower()
+    return next((k.title() for k in SCANNER_APPS if k in s), None)
+
+
+def app_processing(loaded: LoadedImage, gray: np.ndarray) -> str | None:
+    """Why this photo was probably re-processed by an app, or None if it looks untouched."""
+    app = scanner_app(loaded.software)
+    if app:
+        return f"it was saved by the {app} scanner app"
+    if float(np.median(gray)) >= WHITENED_MEDIAN:
+        return "a scanner app's document filter has whitened the background"
+    if loaded.jpeg_quality is not None and loaded.jpeg_quality < APP_RECOMPRESSED_BELOW:
+        return ("it has been recompressed (as happens when a photo is sent over WhatsApp or email, "
+                "or saved by a scanner app)")
+    return None
 
 
 def editing_software(software: str | None) -> str | None:
@@ -98,7 +148,15 @@ def measure_quality(img: Image.Image) -> Quality:
     norm = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     sharpness = float(cv2.Laplacian(norm, cv2.CV_64F).var())
     brightness = float(gray.mean())
-    glare = float((gray >= 250).mean())
+    # Glare is one bright patch on an otherwise normal card: measure the largest
+    # connected area of blown-out pixels. A scanner app's whitened background is
+    # not glare, so whitened images report none.
+    glare = 0.0
+    if float(np.median(gray)) < WHITENED_MEDIAN:
+        saturated = (gray >= 250).astype(np.uint8)
+        n, _, stats, _ = cv2.connectedComponentsWithStats(saturated, 8)
+        if n > 1:
+            glare = float(stats[1:, cv2.CC_STAT_AREA].max()) / gray.size
     return Quality(img.width, img.height, round(sharpness, 1), round(brightness, 1), round(glare, 4))
 
 
@@ -129,13 +187,15 @@ def error_level_analysis(img: Image.Image, quality: int = 90, grid: int = 16) ->
     texture = np.abs(cv2.Laplacian(gray, cv2.CV_32F))
     h, w = diff.shape
     bh, bw = max(h // grid, 1), max(w // grid, 1)
-    ratios = []
+    ratios, flat = [], []
     for y in range(0, h - bh + 1, bh):
         for x in range(0, w - bw + 1, bw):
             err = float(diff[y:y + bh, x:x + bw].mean())
-            tex = float(texture[y:y + bh, x:x + bw].mean()) + 1.0
-            ratios.append(err / tex)
-    arr = np.array(ratios)
+            tex = float(texture[y:y + bh, x:x + bw].mean())
+            # Blank paper, whitened backgrounds and glare carry no ELA signal and
+            # would drag the median down, so they are left out of the statistic.
+            (flat if tex < 2.0 else ratios).append(err / (tex + 1.0))
+    arr = np.array(ratios if len(ratios) >= 10 else ratios + flat)
     median = float(np.median(arr)) + 1e-6
     top = float(np.percentile(arr, 99))
     anomaly_ratio = round(top / median, 2)

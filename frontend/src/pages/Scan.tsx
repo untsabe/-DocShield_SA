@@ -1,21 +1,28 @@
-import { ArrowRight, Camera, CircleCheck, CloudUpload, FileText, House, IdCard, LoaderCircle, Receipt, TriangleAlert, X } from 'lucide-react'
+import { ArrowRight, Camera, CircleCheck, CloudDownload, CloudUpload, FileQuestion, FileText, Link2, LoaderCircle, Search, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ACCEPT_ATTR, analyseDocument, ApiError, fileKind, getHealth, MAX_UPLOAD_MB } from '../lib/api'
+import { LinkCheckPanel, LinkScanPanel } from '../components/LinkPanels'
+import { TypePicker } from '../components/TypePicker'
+import { ACCEPT_ATTR, analyseDocument, ApiError, checkLink, fileKind, getHealth, MAX_UPLOAD_MB, NeedsTypeError, scanLink } from '../lib/api'
 import { saveToHistory } from '../lib/history'
 import { useScan } from '../lib/scanContext'
-import { DOC_TYPES, type DocumentType } from '../lib/types'
+import type { DocumentType, LinkCheckResult, LinkScanResult } from '../lib/types'
 
-const ICONS = { sa_id: IdCard, payslip: Receipt, proof_of_address: House }
-const TIPS: Record<DocumentType, string[]> = {
-  sa_id: ['Good, even lighting', 'All four corners visible', 'No glare on the card', 'ID number is readable'],
-  payslip: ['Whole page in frame', 'Earnings and deductions visible', 'Net pay and pay date readable', 'Photo taken straight on'],
-  proof_of_address: ['Whole first page in frame', 'Issuer name visible', 'Statement date readable', 'Full address visible'],
-}
-const STEPS = ['Checking the file', 'Reading document text', 'Running validation rules', 'Looking for hidden text and edits']
+const TIPS = [
+  'Upload the file exactly as you received it',
+  'PDF or Word files let us check links and hidden text',
+  'A clear, straight photo works for paper documents',
+  'Don’t click links in it before scanning',
+]
+const LINK_STEPS = ['Checking the address', 'Downloading on our server', 'Checking where the link goes', 'Reading the document', 'Checking every link', 'Looking for hidden instructions']
+const STEPS = ['Checking the file safely', 'Reading document text', 'Recognising the document type', 'Checking every link', 'Looking for hidden instructions', 'Checking for payment-fraud red flags']
 
 export default function Scan() {
-  const [docType, setDocType] = useState<DocumentType>('sa_id')
+  const [mode, setMode] = useState<'file' | 'link'>('file')
+  const [url, setUrl] = useState('')
+  const [check, setCheck] = useState<LinkCheckResult | null>(null)
+  const [linkResult, setLinkResult] = useState<LinkScanResult | null>(null)
+  const [askType, setAskType] = useState<{ message: string; suggestions: DocumentType[] } | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [consent, setConsent] = useState(false)
@@ -43,15 +50,16 @@ export default function Scan() {
   }, [preview])
 
   function chooseFile(f: File | null) {
+    setAskType(null)
     setFile(f)
     setPreview(f && fileKind(f) === 'image' ? URL.createObjectURL(f) : null)
   }
 
   useEffect(() => {
     if (!busy) return
-    const t = setInterval(() => setStep((s) => Math.min(s + 1, STEPS.length - 1)), 900)
+    const t = setInterval(() => setStep((s) => Math.min(s + 1, STEPS.length - 1)), mode === 'link' ? 1500 : 900)
     return () => clearInterval(t)
-  }, [busy])
+  }, [busy, mode])
 
   function pick(f: File | undefined | null) {
     setError(null)
@@ -73,7 +81,64 @@ export default function Scan() {
     pick(e.dataTransfer.files?.[0])
   }
 
-  async function submit() {
+  function fail(e: unknown) {
+    if (e instanceof NeedsTypeError) {
+      setAskType({ message: e.message, suggestions: e.suggestions })
+    } else if ((e as Error).name !== 'AbortError') {
+      setError(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.')
+    }
+  }
+
+  function changeUrl(value: string) {
+    setUrl(value)
+    setCheck(null)
+    setLinkResult(null)
+    setAskType(null)
+  }
+
+  /** Stage 1: the address only; the link is never opened. */
+  async function runCheck() {
+    if (!url.trim() || !consent) return
+    setBusy(true)
+    setStep(0)
+    setError(null)
+    setLinkResult(null)
+    abort.current = new AbortController()
+    try {
+      setCheck(await checkLink(url.trim(), consent, abort.current.signal))
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Stage 2: our server downloads the link and scans what it finds. */
+  async function runLinkScan(docType: DocumentType | 'auto' = 'auto') {
+    if (!check?.can_fetch || !consent) return
+    setBusy(true)
+    setStep(1)
+    setError(null)
+    setAskType(null)
+    abort.current = new AbortController()
+    try {
+      const r = await scanLink(check.url, docType, consent, abort.current.signal)
+      if (r.outcome === 'document' && r.document) {
+        setScan(r.document, null)
+        saveToHistory(r.document)
+        navigate('/results')
+      } else {
+        setLinkResult(r)
+      }
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submit(docType: DocumentType | 'auto' = 'auto') {
+    if (mode === 'link') return check ? runLinkScan(docType) : runCheck()
     if (!file || !consent) return
     setStep(0)
     setBusy(true)
@@ -85,22 +150,21 @@ export default function Scan() {
       saveToHistory(result)
       navigate('/results')
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') {
-        setError(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.')
-      }
+      fail(e)
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="bg-gradient-to-b from-brand-50/60 to-white">
+    <div className="bg-paper-50">
       <div className="container-page py-10 sm:py-14">
         <p className="eyebrow">Document Analysis</p>
-        <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">Scan a Document</h1>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Scan a Document</h1>
         <p className="mt-3 max-w-2xl text-ink-soft">
-          Upload a photo, PDF or Word document of a South African ID, payslip or proof of address to receive a
-          document risk assessment.
+          Upload any invoice, supplier letter, contract or other document before you click a link or make a payment.
+          We recognise what kind of document it is, check its links, hidden text and payment details, and give you a
+          clear risk assessment.
         </p>
 
         {ocrDown && (
@@ -112,40 +176,75 @@ export default function Scan() {
         )}
 
         <div className="card mt-8 p-4 sm:p-8">
-          {/* Document type */}
-          <fieldset>
-            <legend className="text-sm font-semibold">1. Choose the document type</legend>
-            <div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
-              {DOC_TYPES.map((d) => {
-                const Icon = ICONS[d.value]
-                const active = docType === d.value
-                return (
-                  <button
-                    key={d.value}
-                    type="button"
-                    onClick={() => setDocType(d.value)}
-                    aria-pressed={active}
-                    className={`flex flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-center transition sm:flex-row sm:gap-3 sm:px-4 sm:text-left ${
-                      active ? 'border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-600' : 'border-slate-200 hover:border-brand-200'
-                    }`}
-                  >
-                    <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                    <span>
-                      <span className="block text-sm font-semibold">
-                        <span className="sm:hidden">{d.short}</span>
-                        <span className="hidden sm:inline">{d.label}</span>
-                      </span>
-                      <span className="hidden text-xs text-ink-muted sm:block">{d.hint}</span>
-                    </span>
+          {/* Choose: file or link */}
+          <div className="mb-6 inline-flex flex-wrap rounded-xl bg-paper-50 p-1" role="tablist" aria-label="How did you receive the document?">
+            {([['file', 'Upload a file', CloudUpload], ['link', 'Paste a download link', Link2]] as const).map(([m, label, Icon]) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                onClick={() => {
+                  setMode(m)
+                  setError(null)
+                  setAskType(null)
+                }}
+                className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${mode === m ? 'bg-white text-brand-600 shadow' : 'text-ink-muted hover:text-ink'}`}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+              </button>
+            ))}
+          </div>
+
+          {mode === 'link' && (
+            <div>
+              <p className="text-sm font-semibold">1. Paste the link</p>
+              <p className="mt-1 text-xs text-ink-muted">
+                For emails that say “click here to download your invoice” instead of attaching it. Copy the link
+                (right-click, then Copy link) without opening it. Google Drive, Google Docs, Dropbox, OneDrive and
+                SharePoint links are supported.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <label className="sr-only" htmlFor="link-input">Download link</label>
+                <input
+                  id="link-input"
+                  type="url"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={2048}
+                  placeholder="https://…"
+                  value={url}
+                  onChange={(e) => changeUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') runCheck()
+                  }}
+                  className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 py-3 font-mono text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                />
+                {url && (
+                  <button type="button" className="btn-secondary" onClick={() => changeUrl('')} aria-label="Clear link">
+                    <X className="h-4 w-4" />
                   </button>
-                )
-              })}
+                )}
+              </div>
+              <ul className="mt-3 grid gap-2 text-xs text-ink-muted sm:grid-cols-2">
+                <li className="flex gap-2">
+                  <CircleCheck className="h-4 w-4 shrink-0 text-safe-600" aria-hidden="true" /> Step 1 checks the address without opening it.
+                </li>
+                <li className="flex gap-2">
+                  <CircleCheck className="h-4 w-4 shrink-0 text-safe-600" aria-hidden="true" /> Step 2, only if you choose: our server downloads it. Your computer never opens it.
+                </li>
+              </ul>
             </div>
-          </fieldset>
+          )}
 
           {/* Upload */}
-          <div className="mt-8">
-            <p className="text-sm font-semibold">2. Upload a Document</p>
+          <div hidden={mode !== 'file'}>
+            <p className="text-sm font-semibold">1. Upload a document</p>
+            <p className="mt-1 text-xs text-ink-muted">
+              Invoices, supplier letters, contracts, payslips, bank statements and proof of address are recognised
+              automatically.
+            </p>
             <div className="mt-3 grid gap-4 lg:grid-cols-[1fr_260px]">
               <div
                 onDragOver={(e) => {
@@ -170,7 +269,7 @@ export default function Scan() {
                       </button>
                     </div>
                     <p className="mt-1 text-xs text-ink-muted">
-                      {fileKind(file) === 'pdf' ? 'PDF document' : 'Word document'}: checked for hidden text and edits
+                      {fileKind(file) === 'pdf' ? 'PDF document' : 'Word document'}: checked for links, hidden text, macros and scripts
                     </p>
                   </div>
                 ) : preview && file ? (
@@ -228,10 +327,10 @@ export default function Scan() {
                   }}
                 />
               </div>
-              <aside className="rounded-2xl bg-slate-50 p-5">
-                <h2 className="text-sm font-semibold">Good photo tips</h2>
+              <aside className="rounded-2xl bg-paper-50 p-5">
+                <h2 className="text-sm font-semibold">Tips</h2>
                 <ul className="mt-3 space-y-2.5 text-sm text-ink-soft">
-                  {TIPS[docType].map((t) => (
+                  {TIPS.map((t) => (
                     <li key={t} className="flex gap-2">
                       <CircleCheck className="h-4 w-4 shrink-0 text-safe-600" aria-hidden="true" /> {t}
                     </li>
@@ -242,7 +341,8 @@ export default function Scan() {
           </div>
 
           {/* Consent */}
-          <label className="mt-8 flex cursor-pointer gap-3 rounded-xl border border-slate-200 p-4 text-sm">
+          <p className="mt-8 text-sm font-semibold">2. Confirm and analyse</p>
+          <label className="mt-3 flex cursor-pointer gap-3 rounded-xl border border-slate-200 p-4 text-sm">
             <input
               type="checkbox"
               checked={consent}
@@ -252,7 +352,7 @@ export default function Scan() {
             <span className="text-ink-soft">
               I confirm that I am authorised to process this document and consent to it being analysed for document
               screening purposes, in line with the Protection of Personal Information Act (POPIA). The document is
-              processed in memory and is not stored.{' '}
+              processed in memory and is not stored.{mode === 'link' ? ' For a link, our server downloads the address you paste.' : ''}{' '}
               <Link to="/privacy" className="font-medium text-brand-600 underline-offset-2 hover:underline">
                 Learn how we protect your data.
               </Link>
@@ -265,21 +365,85 @@ export default function Scan() {
             </div>
           )}
 
-          <button type="button" onClick={submit} disabled={!file || !consent || busy} className="btn-primary mt-6 w-full py-4 text-base">
-            {busy ? (
-              <>
-                <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" /> {STEPS[step]}…
-              </>
-            ) : (
-              <>
-                Analyse Document <ArrowRight className="h-5 w-5" aria-hidden="true" />
-              </>
-            )}
-          </button>
-          {(!file || !consent) && !busy && (
-            <p className="mt-2 text-center text-xs text-ink-muted">
-              {!file ? 'Upload a document to continue.' : 'Tick the consent box to continue.'}
-            </p>
+          {mode === 'link' && check && !linkResult && <LinkCheckPanel check={check} />}
+          {mode === 'link' && linkResult && <LinkScanPanel result={linkResult} />}
+
+          {askType && !busy && (
+            <section className="mt-6 rounded-2xl border-2 border-brand-200 bg-brand-50/60 p-5" aria-labelledby="ask-type" role="status">
+              <div className="flex items-start gap-3">
+                <FileQuestion className="h-6 w-6 shrink-0 text-brand-600" aria-hidden="true" />
+                <div>
+                  <h2 id="ask-type" className="text-xl font-semibold">What kind of document is this?</h2>
+                  <p className="mt-1 text-sm text-ink-soft">
+                    {askType.message} Choose the closest match so the right checks run. If none fit, choose Other document.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-5">
+                <TypePicker suggestions={askType.suggestions} onPick={(t) => (mode === 'link' ? runLinkScan(t) : submit(t))} />
+              </div>
+            </section>
+          )}
+
+          {mode === 'file' ? (
+            <>
+              <button type="button" onClick={() => submit()} disabled={!file || !consent || busy} className="btn-primary mt-6 w-full py-4 text-base">
+                {busy ? (
+                  <>
+                    <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" /> {STEPS[step]}…
+                  </>
+                ) : (
+                  <>
+                    Analyse Document <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                  </>
+                )}
+              </button>
+              {(!file || !consent) && !busy && (
+                <p className="mt-2 text-center text-xs text-ink-muted">
+                  {!file ? 'Upload a document to continue.' : 'Tick the consent box to continue.'}
+                </p>
+              )}
+            </>
+          ) : linkResult ? (
+            <button type="button" onClick={() => changeUrl('')} className="btn-secondary mt-6 w-full py-4 text-base">
+              Check another link
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => submit()}
+                disabled={!url.trim() || !consent || busy || (!!check && !check.can_fetch)}
+                className="btn-primary mt-6 w-full py-4 text-base"
+              >
+                {busy ? (
+                  <>
+                    <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" /> {LINK_STEPS[Math.min(step, LINK_STEPS.length - 1)]}…
+                  </>
+                ) : check ? (
+                  <>
+                    <CloudDownload className="h-5 w-5" aria-hidden="true" /> Safely download and scan the document
+                  </>
+                ) : (
+                  <>
+                    <Search className="h-5 w-5" aria-hidden="true" /> Check link
+                  </>
+                )}
+              </button>
+              {!busy && (
+                <p className="mt-2 text-center text-xs text-ink-muted">
+                  {!url.trim()
+                    ? 'Paste a link to continue.'
+                    : !consent
+                      ? 'Tick the consent box to continue.'
+                      : check && !check.can_fetch
+                        ? 'This link won’t be downloaded. Delete the message or ask the sender for an attachment.'
+                        : check
+                          ? 'Opening a link can tell the sender it was opened. Only continue if you need the document.'
+                          : 'Checking the address doesn’t open the link.'}
+                </p>
+              )}
+            </>
           )}
         </div>
       </div>

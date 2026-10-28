@@ -8,16 +8,26 @@ from pydantic import BaseModel, Field
 
 
 class DocumentType(str, Enum):
+    INVOICE = "invoice"
+    SUPPLIER_LETTER = "supplier_letter"
+    CONTRACT = "contract"
+    OTHER = "other"
     SA_ID = "sa_id"
     PAYSLIP = "payslip"
     PROOF_OF_ADDRESS = "proof_of_address"
+    BANK_STATEMENT = "bank_statement"
 
     @property
     def label(self) -> str:
         return {
+            "invoice": "Invoice or quote",
+            "supplier_letter": "Supplier letter",
+            "contract": "Contract or agreement",
+            "other": "Other business document",
             "sa_id": "South African identity document",
             "payslip": "Payslip",
             "proof_of_address": "Proof of address",
+            "bank_statement": "Bank statement",
         }[self.value]
 
 
@@ -77,9 +87,80 @@ class HiddenText(BaseModel):
     matches_injection_rules: bool = False
 
 
+class InjectionItem(BaseModel):
+    """One piece of text that tries to instruct AI tools."""
+    text: str
+    source: Literal["hidden", "visible"]
+    location: str
+    page: int | None = None
+    reasons: list[str] = Field(default_factory=list)  # how it was hidden (hidden items only)
+    techniques: list[str] = Field(default_factory=list)  # injection rules it matched
+    prompt_guard: float | None = None  # Prompt Guard probability, 0-1
+
+
+class InjectionReport(BaseModel):
+    """Prompt-injection attempts found in the document (shown prominently on the results page)."""
+    detected: bool
+    techniques: list[str] = Field(default_factory=list)
+    items: list[InjectionItem] = Field(default_factory=list)
+
+
 class PagePreview(BaseModel):
     page: int
     image: str  # JPEG data URL rendered in memory
+
+
+class IdentityCheckOffer(BaseModel):
+    """Whether a Home Affairs check can be run for this scan, with an encrypted reference."""
+    available: bool
+    provider: str
+    demo: bool
+    masked_id: str | None = None
+    ref: str | None = None  # encrypted ID number, expires after 30 minutes
+    reason: str | None = None
+
+
+class IdentityCheckRequest(BaseModel):
+    ref: str = Field(min_length=20, max_length=2000)
+    consent: bool
+
+
+class IdentityCheckResult(BaseModel):
+    status: Literal["alive", "deceased", "not_found", "unknown"]
+    severity: Literal["pass", "warn", "fail", "info"]
+    title: str
+    detail: str
+    date_of_death: str | None = None
+    names_match: bool | None = None
+    provider: str
+    demo: bool
+    checked_at: str
+
+
+class IntelResult(BaseModel):
+    provider: str
+    verdict: Literal["malicious", "suspicious", "clean", "unknown", "error"]
+    detail: str
+
+
+class LinkCheck(BaseModel):
+    """A link found in the document and what the checks found."""
+    url: str
+    domain: str
+    shown_text: str | None = None  # what the reader sees, when it differs from the address
+    location: str
+    page: int | None = None
+    bbox: list[float] | None = None
+    risk: Literal["low", "suspicious", "dangerous"]
+    reasons: list[str]
+    official_of: str | None = None
+    intel: list[IntelResult] = Field(default_factory=list)
+
+
+class ThreatIntelReport(BaseModel):
+    providers: list[str]
+    status: str
+    links_checked: int = 0
 
 
 class PromptGuardReport(BaseModel):
@@ -132,10 +213,75 @@ class ExplainResponse(BaseModel):
     disclaimer: str
 
 
+class DetectionReport(BaseModel):
+    """How the document type was decided."""
+    auto: bool  # True when DocShield recognised the type itself
+    confidence: Literal["high", "medium", "user"]
+    suggestions: list[DocumentType] = Field(default_factory=list)  # other likely types
+
+
+class TypeChoice(BaseModel):
+    """Returned (HTTP 422) when the type couldn't be recognised and the user must choose."""
+    code: Literal["needs_document_type"] = "needs_document_type"
+    message: str
+    suggestions: list[DocumentType]
+
+
+class LinkSource(BaseModel):
+    """Where a document came from when it was scanned from a pasted download link."""
+    url: str  # the link the user pasted
+    final_url: str  # the address the file was finally downloaded from
+    redirects: list[str] = Field(default_factory=list)
+    service: str | None = None  # e.g. "Google Drive" when a share link was converted
+    content_type: str | None = None
+    filename: str | None = None
+    size: int = 0
+
+
+class LinkRequest(BaseModel):
+    url: str = Field(min_length=4, max_length=2048)
+    consent: bool
+
+
+class LinkScanRequest(LinkRequest):
+    document_type: str = "auto"
+
+
+class LinkCheckResult(BaseModel):
+    """Stage 1: the link is checked without being opened."""
+    url: str
+    verdict: Verdict
+    headline: str
+    summary: str
+    findings: list[Finding]
+    link: LinkCheck
+    can_fetch: bool
+    fetch_note: str  # why it can or can't be downloaded safely
+    service: str | None = None
+
+
+LinkOutcome = Literal["document", "login_page", "sign_in_required", "web_page", "program",
+                      "archive", "blocked", "unavailable", "unsupported"]
+
+
+class LinkScanResult(BaseModel):
+    """Stage 2: the server downloaded the link (never on the user's computer)."""
+    outcome: LinkOutcome
+    verdict: Verdict
+    headline: str
+    summary: str
+    findings: list[Finding]
+    links: list[LinkCheck]  # the pasted link and every redirect step
+    steps: list[str]  # what the user should do next
+    source: LinkSource | None = None
+    document: AnalysisResult | None = None
+
+
 class AnalysisResult(BaseModel):
     scan_id: str
     document_type: DocumentType
     document_label: str
+    detection: DetectionReport
     verdict: Verdict
     risk_score: int
     headline: str
@@ -149,7 +295,15 @@ class AnalysisResult(BaseModel):
     hidden_text: list[HiddenText]
     pages: list[PagePreview]
     prompt_guard: PromptGuardReport
+    injection: InjectionReport
+    links: list[LinkCheck] = Field(default_factory=list)
+    threat_intel: ThreatIntelReport
+    identity_check: IdentityCheckOffer | None = None  # SA ID scans only
     processed_at: str
     disclaimer: str
     ai_context: AiContext
     ai_token: str
+    source: LinkSource | None = None  # set when the document was scanned from a link
+
+
+LinkScanResult.model_rebuild()

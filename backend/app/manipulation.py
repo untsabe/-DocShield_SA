@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from . import injection, promptguard
 from .documents import HiddenSpan
-from .models import Finding, HiddenText, PromptGuardReport
+from .models import Finding, HiddenText, InjectionItem, InjectionReport, PromptGuardReport
 
 PG_FLAG = 0.8  # Prompt Guard probability treated as "likely injection"
 SEGMENT_LINES = 6
@@ -28,6 +28,7 @@ class ManipulationResult:
     findings: list[Finding]
     hidden: list[HiddenText]
     report: PromptGuardReport
+    injection: InjectionReport
 
 
 def _segments(text: str) -> list[str]:
@@ -48,6 +49,29 @@ def _seen_normally(line: str, visible_words: set[str]) -> bool:
     """True if normal OCR already read most of this line, i.e. it isn't faint."""
     words = _words(line)
     return bool(words) and sum(w in visible_words for w in words) / len(words) >= 0.6
+
+
+def _visible_injections(visible_text: str) -> list[InjectionItem]:
+    """Visible lines (or two joined lines, when a sentence wraps) that match the injection rules."""
+    lines = [l.strip() for l in visible_text.splitlines() if l.strip()]
+    items: list[InjectionItem] = []
+    used: set[int] = set()
+    for i, line in enumerate(lines):
+        labels = injection.strong_labels(line)
+        if labels:
+            items.append(InjectionItem(text=line[:500], source="visible", location="Visible text",
+                                       techniques=labels))
+            used.add(i)
+    for i in range(len(lines) - 1):
+        if i in used or i + 1 in used:
+            continue
+        joined = f"{lines[i]} {lines[i + 1]}"
+        labels = injection.strong_labels(joined)
+        if labels:
+            items.append(InjectionItem(text=joined[:500], source="visible", location="Visible text",
+                                       techniques=labels))
+            used.update({i, i + 1})
+    return items
 
 
 def check(visible_text: str, hidden: list[HiddenSpan],
@@ -114,4 +138,27 @@ def check(visible_text: str, hidden: list[HiddenSpan],
         available=scores is not None, model=promptguard.model_id(), status=promptguard.status(),
         segments_scored=len(all_scores), max_score=max_score,
     )
-    return ManipulationResult(findings, out, report)
+
+    # Everything that tries to instruct AI tools, with the exact text, for the results page.
+    items = [InjectionItem(text=h.text[:500], source="hidden", location=h.location, page=h.page,
+                           reasons=h.reasons, techniques=injection.strong_labels(h.text),
+                           prompt_guard=h.injection_score) for h in out if _hostile(h)]
+    items += _visible_injections(visible_text)
+    covered = " ".join(i.text for i in items)
+    for seg, s in zip(segments, segment_scores):
+        if s is not None and s >= PG_FLAG and seg.strip()[:60] not in covered:
+            items.append(InjectionItem(text=seg.strip()[:500], source="visible", location="Visible text",
+                                       prompt_guard=s))
+    # OCR reads photos in several passes, so the same sentence can appear more than once.
+    seen: set[str] = set()
+    unique = []
+    for i in items:
+        key = re.sub(r"\W+", "", i.text.lower())
+        if key not in seen:
+            seen.add(key)
+            unique.append(i)
+    items = unique
+    techniques = sorted({t for i in items for t in i.techniques})
+    detected = bool(items) or any(f.id in ("sec_injection", "sec_promptguard") for f in findings)
+    return ManipulationResult(findings, out, report,
+                              InjectionReport(detected=detected, techniques=techniques, items=items))

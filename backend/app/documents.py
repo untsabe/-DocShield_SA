@@ -20,8 +20,10 @@ import numpy as np
 from PIL import Image
 
 from .forensics import InvalidImage
+from .links import RawLink
 
 MAX_PDF_PAGES = 10
+MAX_PAGE_RENDER_PIXELS = 40_000_000  # a huge page size would otherwise render a multi-GB image
 MAX_DOCX_UNCOMPRESSED = 60 * 1024 * 1024
 MAX_DOCX_ENTRIES = 2000
 RENDER_ZOOM = 2.0  # 144 dpi renders
@@ -48,6 +50,16 @@ class HiddenSpan:
 
 
 @dataclass
+class ActiveContent:
+    """Something in the file that can run, download or launch content."""
+    id: str
+    title: str
+    detail: str
+    critical: bool = False
+    points: int = 0
+
+
+@dataclass
 class Extracted:
     kind: str  # "pdf" | "docx"
     visible_text: str
@@ -57,10 +69,15 @@ class Extracted:
     software: str | None = None
     modified_after_creation: bool = False
     page_count: int = 1
+    links: list = field(default_factory=list)  # links.RawLink
+    active: list[ActiveContent] = field(default_factory=list)
 
 
 def sniff(data: bytes) -> str:
     """Identify the upload by its content, never by its file name."""
+    if data[:2] == b"MZ" or data[:4] == b"\x7fELF":
+        raise InvalidDocument("This file is a program disguised as a document. Do not open it, "
+                              "and delete the email or message it came in.")
     if data[:5] == b"%PDF-":
         return "pdf"
     if data[:4] == b"PK\x03\x04":
@@ -187,6 +204,8 @@ def extract_pdf(data: bytes) -> Extracted:
         for pno, page in enumerate(doc):
             prect = page.rect
             pw, ph = prect.width or 1, prect.height or 1
+            if pw * ph * RENDER_ZOOM ** 2 > MAX_PAGE_RENDER_PIXELS:
+                raise InvalidDocument("The PDF page size is too large to analyse")
             pix = page.get_pixmap(matrix=fitz.Matrix(RENDER_ZOOM, RENDER_ZOOM), alpha=False)
             img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
             result.page_images.append(img)
@@ -227,6 +246,15 @@ def extract_pdf(data: bytes) -> Extracted:
                         spans.append(((r.y0 + r.y1) / 2, r.x0, max(r.height, 1.0), t))
             page_texts.append(_rows(spans))
 
+            for link in page.get_links():
+                uri = link.get("uri")
+                if not uri:
+                    continue
+                rect = fitz.Rect(link["from"])
+                shown = page.get_textbox(rect).strip() if not rect.is_empty else ""
+                result.links.append(RawLink(url=uri, text=shown[:200] or None, location=f"Page {pno + 1}",
+                                            page=pno + 1, bbox=norm(rect)))
+
             for annot in page.annots() or []:
                 content = ((annot.info or {}).get("content") or "").strip()
                 if content:
@@ -235,10 +263,51 @@ def extract_pdf(data: bytes) -> Extracted:
                         bbox=norm(annot.rect), reasons=["comment/annotation that is not printed"]))
 
         result.visible_text = "\n".join(page_texts)
+        result.active = _pdf_active_content(doc)
         result.has_text_layer = text_chars >= TEXT_CHARS_FOR_TEXT_LAYER
         return result
     finally:
         doc.close()
+
+
+PDF_DANGEROUS_KEYS = {
+    "/JavaScript": "JavaScript code", "/JS": "JavaScript code", "/Launch": "a command that launches programs",
+    "/SubmitForm": "a form that sends data to a website", "/ImportData": "an instruction to import data",
+    "/RichMedia": "embedded Flash/media content", "/XFA": "an XFA form that can run scripts",
+}
+DANGEROUS_ATTACHMENTS = {"exe", "scr", "js", "vbs", "bat", "cmd", "msi", "jar", "hta", "lnk", "ps1",
+                         "docm", "xlsm", "pptm", "dll", "iso", "zip", "rar", "7z", "html", "htm"}
+
+
+def _pdf_active_content(doc) -> list[ActiveContent]:
+    found: set[str] = set()
+    for xref in range(1, doc.xref_length()):
+        try:
+            obj = doc.xref_object(xref, compressed=False)
+        except Exception:
+            continue
+        for key, what in PDF_DANGEROUS_KEYS.items():
+            if re.search(re.escape(key) + r"(?![A-Za-z])", obj):
+                found.add(what)
+    out: list[ActiveContent] = []
+    if found:
+        out.append(ActiveContent(
+            id="active_pdf_code", title="PDF contains code that can run when opened", critical=True,
+            points=60, detail=f"The PDF contains {', '.join(sorted(found))}. Invoices and letters never need "
+                              "this; it is a common way to deliver malware or steal data. Don't open it in a "
+                              "PDF reader on your work computer."))
+    if doc.embfile_count():
+        names = list(doc.embfile_names())
+        exts = sorted({n.rsplit(".", 1)[-1].lower() for n in names if "." in n})
+        risky = [e for e in exts if e in DANGEROUS_ATTACHMENTS]
+        out.append(ActiveContent(
+            id="active_pdf_attachment", title="PDF has files hidden inside it",
+            critical=bool(risky), points=60 if risky else 25,
+            detail=f"{len(names)} file{'s are' if len(names) != 1 else ' is'} attached inside the PDF"
+                   + (f" ({', '.join('.' + e for e in exts)})" if exts else "")
+                   + (". Some are program or archive types that can carry malware." if risky
+                      else ". Check why a business document would need attachments.")))
+    return out
 
 
 # ------------------------------------------------------------------ Word (.docx)
@@ -381,8 +450,7 @@ def extract_docx(data: bytes) -> Extracted:
     if len(infos) > MAX_DOCX_ENTRIES or sum(i.file_size for i in infos) > MAX_DOCX_UNCOMPRESSED:
         raise InvalidDocument("The document is too large to analyse")
     content_types = z.read("[Content_Types].xml") if "[Content_Types].xml" in names else b""
-    if b"macroEnabled" in content_types or "word/vbaProject.bin" in names:
-        raise InvalidDocument("Macro-enabled Word documents are not accepted")
+    active = _docx_active_content(z, names, content_types)
 
     from docx.oxml import parse_xml
 
@@ -392,6 +460,7 @@ def extract_docx(data: bytes) -> Extracted:
         m = re.search(rb"<Application>([^<]{1,80})</Application>", z.read("docProps/app.xml"))
         software = m.group(1).decode("utf-8", "replace") if m else None
 
+    found_links: list[RawLink] = []
     order = ["Body", "Header", "Footer", "Footnote", "Comment"]
     parts = sorted(((loc, n) for n in names if n.startswith("word/") and n.endswith(".xml")
                     for loc in [_part_location(n)] if loc), key=lambda p: order.index(p[0]))
@@ -400,8 +469,10 @@ def extract_docx(data: bytes) -> Extracted:
     hidden: list[HiddenSpan] = []
     for location, name in parts:
         root = parse_xml(z.read(name))
-        rows: dict[int, list[str]] = {}
-        row_order: list[int] = []
+        found_links += _docx_links(z, names, name, root, location)
+        # Key by the element itself (kept alive by the dict). id() is unsafe here:
+        # lxml creates element proxies on the fly and their ids get reused.
+        rows: dict = {}
         for para in root.iter(f"{W}p"):
             visible, para_hidden = [], []
             for run in para.iter(f"{W}r"):
@@ -431,12 +502,75 @@ def extract_docx(data: bytes) -> Extracted:
             if not line:
                 continue
             tr = next(para.iterancestors(f"{W}tr"), None)
-            key = id(tr) if tr is not None else id(para)
-            if key not in rows:
-                rows[key] = []
-                row_order.append(key)
-            rows[key].append(line)
-        visible_lines += [" ".join(rows[k]) for k in row_order]
+            rows.setdefault(tr if tr is not None else para, []).append(line)
+        visible_lines += [" ".join(cells) for cells in rows.values()]  # dicts keep insertion order
 
     return Extracted(kind="docx", visible_text="\n".join(visible_lines), hidden=hidden,
-                     software=software, has_text_layer=True)
+                     software=software, has_text_layer=True, links=found_links, active=active)
+
+
+R_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+REL_RE = re.compile(rb"<Relationship\b([^>]*)/?>", re.S)
+
+
+def _attr(blob: bytes, name: str) -> str:
+    m = re.search(rb"\b" + name.encode() + rb'="([^"]*)"', blob)
+    return m.group(1).decode("utf-8", "replace") if m else ""
+
+
+def _rels(z: zipfile.ZipFile, names: set[str], part: str) -> dict[str, tuple[str, str, str]]:
+    """Relationship id -> (type, target, mode) for one part."""
+    folder, base = part.rsplit("/", 1)
+    rel_name = f"{folder}/_rels/{base}.rels"
+    if rel_name not in names:
+        return {}
+    out = {}
+    for m in REL_RE.finditer(z.read(rel_name)):
+        a = m.group(1)
+        out[_attr(a, "Id")] = (_attr(a, "Type").rsplit("/", 1)[-1], _attr(a, "Target"), _attr(a, "TargetMode"))
+    return out
+
+
+def _docx_links(z, names, part: str, root, location: str) -> list[RawLink]:
+    rels = _rels(z, names, part)
+    out: list[RawLink] = []
+    for h in root.iter(f"{W}hyperlink"):
+        rid = h.get(f"{R_NS}id")
+        if rid and rid in rels and rels[rid][0] == "hyperlink":
+            shown = "".join((t.text or "") for t in h.iter(f"{W}t")).strip()
+            out.append(RawLink(url=rels[rid][1], text=shown[:200] or None, location=location))
+    for instr in root.iter(f"{W}instrText"):
+        m = re.search(r'HYPERLINK\s+"([^"]+)"', instr.text or "")
+        if m:
+            out.append(RawLink(url=m.group(1), location=location))
+    return out
+
+
+def _docx_active_content(z, names: set[str], content_types: bytes) -> list[ActiveContent]:
+    out: list[ActiveContent] = []
+    if b"macroEnabled" in content_types or any(n.lower().endswith("vbaproject.bin") for n in names):
+        out.append(ActiveContent(
+            id="active_macros", title="Word document contains macros", critical=True, points=60,
+            detail="Macros are small programs inside the document. Invoices and letters never need them, "
+                   "and macros are one of the most common ways malware gets into businesses. Don't open it "
+                   "in Word or click 'Enable content'."))
+    external = []
+    for part in ("word/settings.xml", "word/document.xml"):
+        for _rid, (rtype, target, mode) in _rels(z, names, part).items():
+            if mode == "External" and rtype in ("attachedTemplate", "oleObject", "frame", "subDocument"):
+                external.append((rtype, target))
+    if external:
+        out.append(ActiveContent(
+            id="active_remote_template", title="Document loads content from the internet", critical=True,
+            points=60,
+            detail="When opened, this document fetches a template or object from an outside website. "
+                   "This is a known way to sneak malware past email filters."))
+    embedded = [n for n in names if n.startswith("word/embeddings/")]
+    if embedded:
+        exts = sorted({n.rsplit(".", 1)[-1].lower() for n in embedded if "." in n})
+        out.append(ActiveContent(
+            id="active_embedded", title="Document has embedded objects", points=20,
+            detail=f"{len(embedded)} object{'s are' if len(embedded) != 1 else ' is'} embedded in the "
+                   f"document ({', '.join('.' + e for e in exts)}). Don't double-click embedded icons in "
+                   "documents from people you don't know."))
+    return out

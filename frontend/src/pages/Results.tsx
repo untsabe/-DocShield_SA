@@ -1,8 +1,13 @@
-import { ArrowLeft, Download, Info, MessageSquareText, RotateCcw, ZoomIn, X } from 'lucide-react'
+import { ArrowLeft, Bot, Download, Info, MessageSquareText, RotateCcw, ZoomIn, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AiExplainer } from '../components/AiExplainer'
-import { HiddenTextPanel, HighlightedImage } from '../components/HiddenText'
+import { DetectedType } from '../components/DetectedType'
+import { InjectionAlert } from '../components/InjectionAlert'
+import { HiddenTextPanel, HighlightedImage, type LinkBox } from '../components/HiddenText'
+import { LinkSourceBanner } from '../components/LinkPanels'
+import { linkNumbers, LinksPanel } from '../components/Links'
+import { IdentityCheckPanel } from '../components/IdentityCheck'
 import { StatusIcon, VerdictBadge, VerdictIcon, verdictPanelClass } from '../components/Verdict'
 import { useScan } from '../lib/scanContext'
 
@@ -59,6 +64,11 @@ export default function Results() {
   const promptGuardLabel = pg.available
     ? `${pg.segments_scored} segments scored, highest ${Math.round((pg.max_score ?? 0) * 100)}%`
     : pg.status
+  const numbers = linkNumbers(result.links)
+  const linkBoxes = (page: number | null): LinkBox[] =>
+    result.links.flatMap((l, i) =>
+      numbers[i] > 0 && l.bbox && l.page === page ? [{ bbox: l.bbox, label: `L${numbers[i]}`, title: l.url }] : [],
+    )
   const startNew = () => {
     clearScan()
     navigate('/scan')
@@ -91,8 +101,13 @@ export default function Results() {
               Document Risk Assessment · {result.document_label}
             </p>
             <div className="mt-1 flex flex-wrap items-center gap-3">
-              <h1 className="text-3xl font-extrabold tracking-tight">{result.headline}</h1>
+              <h1 className="text-3xl font-semibold tracking-tight">{result.headline}</h1>
               <VerdictBadge verdict={result.verdict} />
+              {result.injection.detected && (
+                <span className="flex items-center gap-1 rounded-full bg-brand-900 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-white">
+                  <Bot className="h-3.5 w-3.5 text-red-300" aria-hidden="true" /> Prompt injection
+                </span>
+              )}
             </div>
             <p className="mt-2 max-w-3xl text-ink-soft">{result.summary}</p>
           </div>
@@ -109,7 +124,19 @@ export default function Results() {
         </div>
       </section>
 
-      <HiddenTextPanel items={result.hidden_text} promptGuardStatus={promptGuardLabel} />
+      <InjectionAlert result={result} />
+
+      {result.source && <LinkSourceBanner source={result.source} />}
+
+      <DetectedType result={result} />
+
+      {/* Hidden instructions are already shown above; this panel lists the rest (e.g. harmless hidden notes). */}
+      <HiddenTextPanel
+        items={result.injection.items.length > 0 && result.hidden_text.every((h) => h.matches_injection_rules || (h.injection_score ?? 0) >= 0.8) ? [] : result.hidden_text}
+        promptGuardStatus={promptGuardLabel}
+      />
+
+      <LinksPanel links={result.links} intelStatus={result.threat_intel.status} />
 
       {/* Images */}
       {result.file_type === 'image' && (
@@ -136,12 +163,14 @@ export default function Results() {
         <section className="mt-6 grid gap-6 md:grid-cols-2">
           {result.pages.map((p) => {
             const items = result.hidden_text.filter((h) => h.page === p.page)
+            const boxes = linkBoxes(p.page)
+            const marked = [items.some((h) => h.bbox) && 'hidden text', boxes.length > 0 && 'risky links'].filter(Boolean)
             return (
               <figure key={p.page} className="card overflow-hidden">
                 <figcaption className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">
-                  Page {p.page}{items.some((h) => h.bbox) ? ': hidden text highlighted' : ''}
+                  Page {p.page}{marked.length ? `: ${marked.join(' and ')} highlighted` : ''}
                 </figcaption>
-                <HighlightedImage src={p.image} alt={`Page ${p.page} of the document`} items={items} />
+                <HighlightedImage src={p.image} alt={`Page ${p.page} of the document`} items={items} linkBoxes={boxes} />
               </figure>
             )
           })}
@@ -150,7 +179,7 @@ export default function Results() {
 
       {/* Findings */}
       <section className="card mt-6">
-        <h2 className="border-b border-slate-100 px-5 py-4 text-lg font-bold">Findings</h2>
+        <h2 className="border-b border-slate-100 px-5 py-4 text-lg font-semibold">Findings</h2>
         <ul className="divide-y divide-slate-100">
           {result.findings.map((f) => (
             <li key={f.id} className="grid gap-1 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] sm:gap-6">
@@ -171,7 +200,7 @@ export default function Results() {
         </div>
         <div>
           <p className="text-sm font-semibold text-brand-600">Our recommendation</p>
-          <h2 className="mt-1 text-lg font-bold">{result.recommendation.title}</h2>
+          <h2 className="mt-1 text-lg font-semibold">{result.recommendation.title}</h2>
           <p className="mt-1 text-ink-soft">{result.recommendation.text}</p>
           <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-ink-soft">
             {result.recommendation.steps.map((s) => (
@@ -180,6 +209,8 @@ export default function Results() {
           </ul>
         </div>
       </section>
+
+      <IdentityCheckPanel offer={result.identity_check ?? null} />
 
       <AiExplainer result={result} />
 
@@ -198,6 +229,8 @@ export default function Results() {
             ['ELA level', result.ela.level.replace('_', ' ')],
             ['ELA anomaly ratio', result.ela.anomaly_ratio?.toFixed(2) ?? '—'],
             ['Hidden text items', String(result.hidden_text.length)],
+            ['Links checked', String(result.links.length)],
+            ['Threat intelligence', result.threat_intel.providers.length ? result.threat_intel.providers.join(', ') : 'Offline checks only'],
             ['Prompt Guard', promptGuardLabel],
           ].map(([k, v]) => (
             <div key={k} className="flex justify-between gap-4 border-b border-slate-100 py-1.5">

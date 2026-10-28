@@ -23,7 +23,8 @@ def setup_function():
 def test_health():
     r = client.get("/api/health")
     assert r.status_code == 200
-    assert set(r.json()["document_types"]) == {"sa_id", "payslip", "proof_of_address"}
+    assert set(r.json()["document_types"]) == {"invoice", "supplier_letter", "contract", "other", "sa_id",
+                                              "payslip", "proof_of_address", "bank_statement"}
     assert r.headers["cache-control"] == "no-store"
 
 

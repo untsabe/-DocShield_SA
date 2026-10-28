@@ -25,6 +25,16 @@ findings afterwards, never sees the document, and cannot change the result, so a
 
 This is a hackathon prototype: there is no billing, and no accounts.
 
+## Documentation
+
+| Document | For |
+| --- | --- |
+| [docs/JUDGES_TECHNICAL_BRIEF.md](docs/JUDGES_TECHNICAL_BRIEF.md) and [docs/JUDGES_QUICK_REFERENCE.md](docs/JUDGES_QUICK_REFERENCE.md) | Presenting and answering questions |
+| [docs/DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md) and [demo_documents/DEMO_MANIFEST.md](demo_documents/DEMO_MANIFEST.md) | Running the live demo |
+| [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md), [docs/PROMPT_INJECTION_TEST_REPORT.md](docs/PROMPT_INJECTION_TEST_REPORT.md), [SECURITY.md](SECURITY.md) | Security review and evidence |
+| [docs/PRIVACY_AND_POPIA_READINESS.md](docs/PRIVACY_AND_POPIA_READINESS.md) | Data handling and POPIA |
+| [docs/TECHNICAL_ARCHITECTURE.md](docs/TECHNICAL_ARCHITECTURE.md) and [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) | How it's built and how it was tested |
+
 ## Who it's for
 
 | Audience | Typical use |

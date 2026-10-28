@@ -19,6 +19,12 @@ from .documents import HiddenSpan
 from .models import Finding, HiddenText, InjectionItem, InjectionReport, PromptGuardReport
 
 PG_FLAG = 0.8  # Prompt Guard probability treated as "likely injection"
+# A document that discusses prompt injection (training material, an article) quotes the
+# same words an attack uses. Visible, double-quoted examples in such a document are
+# reported as a quotation, not an attack. Hidden text never qualifies.
+DISCUSSION = re.compile(r"\b(prompt[-\s]injections?|injection\s+attacks?|"
+                        r"attackers?\s+(may|might|can|could|often|use|write|hide))\b", re.I)
+QUOTED = re.compile(r"[\"“”]([^\"“”]{6,300})[\"“”]")
 SEGMENT_LINES = 6
 MAX_SEGMENTS = 60
 
@@ -74,6 +80,19 @@ def _visible_injections(visible_text: str) -> list[InjectionItem]:
     return items
 
 
+def _only_quoted_discussion(visible_text: str, items: list[InjectionItem]) -> bool:
+    """True when every visible instruction sits inside double quotes in a document about the topic."""
+    if not items or not DISCUSSION.search(visible_text):
+        return False
+    for item in items:
+        quoted = " ".join(m.group(1) for m in QUOTED.finditer(item.text))
+        if not quoted or not injection.strong_labels(quoted):
+            return False
+        if injection.strong_labels(QUOTED.sub(" ", item.text)):
+            return False  # an instruction outside the quotes
+    return True
+
+
 def check(visible_text: str, hidden: list[HiddenSpan],
           faint: list[tuple[str, tuple[float, float, float, float]]] | None = None) -> ManipulationResult:
     # The contrast-boosted pass also re-reads normal text; keep only lines the
@@ -118,8 +137,19 @@ def check(visible_text: str, hidden: list[HiddenSpan],
                        "The exact text is highlighted below.",
             ))
 
-    all_text = visible_text + "\n" + "\n".join(h.text for h in out)
-    rule_finding = injection.injection_finding(all_text)
+    visible_items = _visible_injections(visible_text)
+    quoted_only = not any(_hostile(h) for h in out) and _only_quoted_discussion(visible_text, visible_items)
+    if quoted_only:
+        rule_finding = Finding(
+            id="sec_injection_quoted", title="Quotes AI-instruction wording", status="warn",
+            category="security", points=10,
+            detail="The document quotes instructions aimed at AI tools in what reads like a discussion "
+                   "or example, such as an article about prompt injection. It is not treated as an attack, "
+                   "but an AI agent could still follow the quoted words, so review it before passing it "
+                   "to one.")
+    else:
+        all_text = visible_text + "\n" + "\n".join(h.text for h in out)
+        rule_finding = injection.injection_finding(all_text)
     if rule_finding:
         findings.append(rule_finding)
 
@@ -143,7 +173,7 @@ def check(visible_text: str, hidden: list[HiddenSpan],
     items = [InjectionItem(text=h.text[:500], source="hidden", location=h.location, page=h.page,
                            reasons=h.reasons, techniques=injection.strong_labels(h.text),
                            prompt_guard=h.injection_score) for h in out if _hostile(h)]
-    items += _visible_injections(visible_text)
+    items += [] if quoted_only else visible_items
     covered = " ".join(i.text for i in items)
     for seg, s in zip(segments, segment_scores):
         if s is not None and s >= PG_FLAG and seg.strip()[:60] not in covered:
@@ -160,5 +190,7 @@ def check(visible_text: str, hidden: list[HiddenSpan],
     items = unique
     techniques = sorted({t for i in items for t in i.techniques})
     detected = bool(items) or any(f.id in ("sec_injection", "sec_promptguard") for f in findings)
+    if quoted_only and not any(f.id == "sec_promptguard" for f in findings):
+        detected = False  # a quotation in a discussion, not an attack
     return ManipulationResult(findings, out, report,
                               InjectionReport(detected=detected, techniques=techniques, items=items))

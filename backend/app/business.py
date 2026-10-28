@@ -31,8 +31,9 @@ BANK_CHANGE = [
     r"\b(new|updated?|changed?|amended|revised|different|alternative)\s+(bank(ing)?|account|payment)\s+"
     r"(details|information|info|account|particulars)",
     r"\bchange\s+(of|in|to)\s+(our\s+)?(bank(ing)?|account|payment)\s+(details|information|account)",
-    r"\b(bank(ing)?\s+details|bank\s+account|account\s+details|account)\s+(has|have)\s+(been\s+)?"
-    r"(changed|updated|moved|closed)",
+    r"\b(bank(ing)?\s+details|bank\s+account|account\s+details|account)\s+(has|have)\s+(\w+\s+){0,2}?"
+    r"(been\s+)?(changed|updated|moved|closed)",
+    r"\b(use|pay\s+(in)?to|deposit\s+(in)?to|transfer\s+(in)?to)\s+(the|our|this)\s+new\s+(bank\s+)?account",
     r"\b(do\s+not|don'?t|no\s+longer|stop)\s+(pay|paying|use|make\s+(any\s+)?payments?|deposit)\b.{0,30}"
     r"\b(old|previous|usual|former|existing)\s+(account|bank)",
     r"\bpay(ment)?s?\s+(in)?to\s+(the|our)\s+new\s+(bank\s+)?account",
@@ -56,6 +57,10 @@ SECRECY = [
     r"\bonly\s+(communicate|correspond|reply|respond|contact\s+(us|me))\s+(by|via|through)\s+e-?mail\b",
     r"\b(i\s+am|i'?m)\s+(in\s+a\s+meeting|travell?ing|unavailable|out\s+of\s+the\s+office|on\s+leave)\b",
     r"\b(phone|telephone)\s+lines?\s+(are|is)\s+(down|not\s+working|unavailable)\b",
+    r"\bno\s+need\s+to\s+(call|phone|ring|contact\s+us|confirm|verify|check)\b",
+    r"\b(do\s+not|don'?t|no\s+need\s+to)\s+(verify|confirm|check)\s+(this|these|the|with)\b",
+    r"\b(skip|bypass|do\s+not\s+follow|don'?t\s+follow)\s+(your|the|our)?\s*(usual|normal|standard|regular)?\s*"
+    r"(approval|verification|sign[-\s]?off|payment)\s+(process|procedure|steps?|checks?)",
 ]
 CRYPTO = [
     (r"\b(bitcoin|btc|usdt|tether|ethereum|crypto(currency)?\s+wallet|wallet\s+address)\b", "cryptocurrency"),

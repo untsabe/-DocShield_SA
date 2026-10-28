@@ -15,7 +15,7 @@ export default {
       },
       fontFamily: {
         sans: ['"IBM Plex Sans"', 'system-ui', 'Segoe UI', 'sans-serif'],
-        display: ['Fraunces', 'Georgia', 'serif'],
+        display: ['"Plus Jakarta Sans"', 'system-ui', 'Segoe UI', 'sans-serif'],
         mono: ['"IBM Plex Mono"', 'ui-monospace', 'Consolas', 'monospace'],
         hand: ['Caveat', '"Segoe Print"', 'cursive'],
       },

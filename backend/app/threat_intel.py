@@ -41,7 +41,26 @@ def _on() -> bool:
     return os.getenv("DOCSHIELD_THREAT_INTEL", "1") != "0"
 
 
-def providers() -> list[str]:
+# Offline stand-in for live demos (DOCSHIELD_THREAT_INTEL_DEMO=1). It never touches the
+# network, only "lists" addresses on reserved test domains (RFC 2606: .test, .invalid,
+# .example), and every result it gives is labelled as simulated.
+DEMO_PROVIDER = "Demo blocklist (SIMULATED)"
+DEMO_TLDS = ("test", "invalid", "example")
+
+
+def demo_on() -> bool:
+    return os.getenv("DOCSHIELD_THREAT_INTEL_DEMO", "0") == "1"
+
+
+def _demo(url: str) -> IntelHit:
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    if host.rsplit(".", 1)[-1] in DEMO_TLDS:
+        return IntelHit(DEMO_PROVIDER, "malicious",
+                        "on the offline demo blocklist (simulated result, not live threat intelligence)")
+    return IntelHit(DEMO_PROVIDER, "unknown", "not on the offline demo blocklist (simulated provider)")
+
+
+def live_providers() -> list[str]:
     if not _on():
         return []
     out = []
@@ -54,10 +73,18 @@ def providers() -> list[str]:
     return out
 
 
+def providers() -> list[str]:
+    return live_providers() + ([DEMO_PROVIDER] if demo_on() else [])
+
+
 def status() -> str:
-    p = providers()
-    if p:
-        return "Live threat intelligence: " + ", ".join(p)
+    live = live_providers()
+    demo = (" DEMO MODE: an offline, simulated blocklist is switched on; its results are not live "
+            "threat intelligence.") if demo_on() else ""
+    if live:
+        return "Live threat intelligence: " + ", ".join(live) + "." + demo
+    if demo:
+        return "Offline link checks only." + demo
     if not _on():
         return "Live threat intelligence switched off (offline link checks only)"
     return "Offline link checks only (add a free key to backend/.env for live threat intelligence)"
@@ -167,6 +194,9 @@ def check(urls: list[str]) -> dict[str, list[IntelHit]]:
         _store(provider, clean[url], hit)
         return url, hit
 
+    if DEMO_PROVIDER in names:
+        for u in urls:
+            results[u].append(_demo(u))
     jobs = []
     with ThreadPoolExecutor(max_workers=6) as pool:
         if "Google Safe Browsing" in names:

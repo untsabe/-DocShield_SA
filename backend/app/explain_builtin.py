@@ -70,6 +70,7 @@ MEANINGS: dict[str, str] = {
     "doc_editable": "Word documents can be changed by anyone, so they are weaker evidence than a PDF issued by the employer or institution, or the original paper document.",
     "doc_digital": "This is a digital file, so its text was read exactly instead of with OCR.",
     "sec_injection": "The document contains hidden or visible instructions aimed at AI screening tools. Real documents never contain this, so it's a strong sign someone is trying to trick automated checks.",
+    "sec_injection_quoted": "The document quotes wording that attackers use to instruct AI tools, but it reads like a discussion or example rather than an attack. A person can read it safely; an AI agent might still follow the quoted words, so review it first.",
     "meta_software": "The file was last saved by photo-editing software rather than coming straight from a camera or scanner.",
     "ela": "Part of the image compresses differently from the rest, which can happen when something is pasted in. This is supporting evidence only.",
     # Image quality

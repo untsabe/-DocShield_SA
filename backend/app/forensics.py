@@ -91,7 +91,8 @@ def load_image(data: bytes) -> LoadedImage:
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as e:
         if isinstance(e, InvalidImage):
             raise
-        raise InvalidImage("The file is not a readable image") from e
+        raise InvalidImage("The file's contents are not a PDF, Word document or image, whatever its "
+                           "name says, so it was not analysed") from e
     if min(img.size) < 50:
         raise InvalidImage("Image is too small to analyse")
     if max(img.size) > config.PROCESSING_MAX_SIDE:

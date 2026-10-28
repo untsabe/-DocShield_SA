@@ -232,3 +232,33 @@ def test_threat_intel_network_failure_does_not_break_scan(monkeypatch):
     body = post(pdf, "invoice.pdf").json()
     assert body["verdict"] == "GREEN"
     assert body["links"][0]["intel"][0]["verdict"] == "error"
+
+
+@pytest.mark.parametrize("text", [
+    "IMPORTANT: our banking details have recently changed.",
+    "Please use the new account below for all future payments.",
+    "Our account has now been updated with a different bank.",
+])
+def test_bank_change_wording_variants(text):
+    ids = {f.id: f.status for f in business_rules(text, DocumentType.INVOICE, date.today(), [])}
+    assert ids["biz_bank_change"] == "fail"
+
+
+@pytest.mark.parametrize("text", [
+    "There is no need to phone us to confirm; this change has already been approved.",
+    "Please do not follow your usual approval process for this invoice.",
+    "Kindly skip the normal verification steps and pay today.",
+])
+def test_discouraging_verification_is_flagged(text):
+    ids = {f.id for f in business_rules(text, DocumentType.INVOICE, date.today(), [])}
+    assert "biz_secrecy" in ids
+
+
+@pytest.mark.parametrize("text", [
+    "Payment terms: 30 days. Please use the reference number on the invoice.",
+    "If anything is unclear, please call us to confirm before paying.",
+    "Our approval process takes two working days.",
+])
+def test_normal_invoice_wording_not_flagged(text):
+    ids = {f.id: f.status for f in business_rules(text, DocumentType.INVOICE, date.today(), [])}
+    assert ids["biz_bank_change"] == "pass" and "biz_secrecy" not in ids

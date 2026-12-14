@@ -86,6 +86,10 @@ class SecurityMiddleware:
 
         if method in UNSAFE_METHODS:
             origin = headers.get("origin")
+            # Browsers send "Origin: null" for a same-site POST when the page's referrer policy is
+            # no-referrer (ours is). Sec-Fetch-Site can't be set by page scripts, so it vouches.
+            if origin == "null" and headers.get("sec-fetch-site") == "same-origin":
+                origin = None
             if origin is not None and origin not in config.ALLOWED_ORIGINS:
                 _log.warning("Refused cross-origin %s %s from %s", method, path, origin[:100])
                 return await _send_json(send, 403, "Requests from this website are not allowed.")

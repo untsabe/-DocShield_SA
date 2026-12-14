@@ -33,7 +33,9 @@ function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
     credentials: 'omit',
     cache: 'no-store',
     redirect: 'error',
-    referrerPolicy: 'no-referrer',
+    // Not 'no-referrer': with it, browsers send "Origin: null" on POSTs and the server's
+    // cross-site check refuses the request. 'same-origin' only goes to this site's own API.
+    referrerPolicy: 'same-origin',
   })
 }
 

@@ -52,6 +52,20 @@ def test_cross_site_fetch_metadata_blocked():
     assert r.status_code == 403
 
 
+def test_null_origin_from_own_page_passes():
+    # What Chrome/Safari send for the site's own POST under a no-referrer policy.
+    r = client.post("/api/verify-identity", json={"ref": "x" * 30, "consent": True},
+                    headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"})
+    assert r.status_code == 400  # reached the endpoint
+
+
+@pytest.mark.parametrize("site", [None, "cross-site", "same-site", "none"])
+def test_null_origin_otherwise_blocked(site):
+    headers = {"Origin": "null"} | ({"Sec-Fetch-Site": site} if site else {})
+    r = client.post("/api/verify-identity", json={"ref": "x" * 30, "consent": True}, headers=headers)
+    assert r.status_code == 403
+
+
 def test_allowed_origin_passes():
     r = client.post("/api/verify-identity", json={"ref": "x" * 30, "consent": True},
                     headers={"Origin": config.ALLOWED_ORIGINS[0]})

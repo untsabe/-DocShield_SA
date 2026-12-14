@@ -85,6 +85,11 @@ def load_image(data: bytes) -> LoadedImage:
         except Exception:
             pass
         quality = jpeg_quality(img) if fmt == "JPEG" else None
+        if fmt == "JPEG" and max(img.size) > config.PROCESSING_MAX_SIDE:
+            # Large phone photos (48MP+) would take hundreds of MB to decode at full size and
+            # are downscaled below anyway: let the JPEG decoder skip the detail we'd throw away.
+            scale = config.PROCESSING_MAX_SIDE / max(img.size)
+            img.draft("RGB", (int(img.width * scale), int(img.height * scale)))
         img = ImageOps.exif_transpose(img).convert("RGB")
     except Image.DecompressionBombError as e:
         raise InvalidImage("Image dimensions are too large") from e
